@@ -161,3 +161,73 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Etapa 5F.1 - Ferramentas globais sem selecao de setor. */
+.admin-global {
+  padding: 16px;
+  margin-bottom: 22px;
+  border: 1px solid #d8e0ea;
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+
+.admin-global-cabecalho h3 {
+  margin: 0;
+  color: #263e5a;
+  font-size: 16px;
+}
+
+.admin-global-cabecalho p {
+  margin: 5px 0 14px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.admin-global-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.admin-global-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 10px 12px;
+  border: 1px solid #d8e0ea;
+  border-radius: 8px;
+  background: #fff;
+  color: #263e5a;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-global-card:hover {
+  border-color: #297fe5;
+  background: #edf5ff;
+}
+
+.admin-global-card > .bi-chevron-right {
+  margin-left: auto;
+  color: #7b8da3;
+}
+
+.admin-global-icone {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: #eaf2ff;
+  color: #1955a4;
+  font-size: 18px;
+}
+
+@media (max-width: 700px) {
+  .admin-global-grid { grid-template-columns: 1fr; }
+}

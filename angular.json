@@ -65,6 +65,18 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "demo-local": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true,
+              "outputPath": "dist-demo-5e2e",
+              "fileReplacements": [
+                {
+                  "replace": "src/firebase.config.ts",
+                  "with": "src/firebase.config.demo.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -77,6 +89,9 @@
             },
             "development": {
               "buildTarget": "ccbmusica:build:development"
+            },
+            "demo-local": {
+              "buildTarget": "ccbmusica:build:demo-local"
             }
           },
           "defaultConfiguration": "development"

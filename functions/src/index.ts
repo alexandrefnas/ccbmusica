@@ -12,6 +12,11 @@ export const criarUsuario = onCall(async (request) => {
 
   const data = request.data;
 
+  // Gestor utiliza o fluxo exclusivo que valida todos os setores e acessos.
+  if (data?.perfil === "gestor") {
+    throw new HttpsError("invalid-argument", "Para Gestor, utilize criarGestor.");
+  }
+
   const usuarioLogadoSnap = await admin
     .firestore()
     .collection("usuarios")
@@ -24,9 +29,7 @@ export const criarUsuario = onCall(async (request) => {
 
   const usuarioLogado = usuarioLogadoSnap.data();
 
-  const podeCriar =
-    usuarioLogado?.perfil === "admin" ||
-    usuarioLogado?.acessos?.usuarios?.create === true;
+  const podeCriar = usuarioLogado?.perfil === "admin";
 
   if (!podeCriar) {
     throw new HttpsError("permission-denied", "Sem permissão para criar usuários.");
@@ -61,3 +64,5 @@ export const criarUsuario = onCall(async (request) => {
     uid: novoUsuario.uid,
   };
 });
+
+export { criarGestor, atualizarGestor } from "./gestor-usuarios.js";

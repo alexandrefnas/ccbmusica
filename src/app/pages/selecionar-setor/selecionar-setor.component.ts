@@ -131,6 +131,20 @@ export class SelecionarSetorComponent implements OnInit {
     );
   }
 
+  get ehAdministrador(): boolean {
+    return this.auth.usuario?.perfil === 'admin';
+  }
+
+  abrirAdministracaoGeral(rota: string): void {
+    if (
+      !this.ehAdministrador ||
+      !['/setor', '/instrumento', '/usuarios'].includes(rota)
+    ) {
+      return;
+    }
+
+    void this.router.navigateByUrl(rota);
+  }
   selecionarSetor(idSetor: string): void {
     this.erro = '';
 

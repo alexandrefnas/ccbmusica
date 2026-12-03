@@ -32,6 +32,15 @@ export const SetorAtivoGuard: CanActivateChildFn = (route) => {
         return router.parseUrl('/login');
       }
 
+      // Somente o Administrador pode acessar cadastros globais sem setor.
+      // PermissaoGuard da rota continua verificando o acesso.
+      if (
+        usuario.perfil === 'admin' &&
+        ['setor', 'instrumento', 'usuarios'].includes(rota)
+      ) {
+        return true;
+      }
+
       if (!setorAtivo.podeCarregarDados) {
         return router.parseUrl('/selecionar-setor');
       }

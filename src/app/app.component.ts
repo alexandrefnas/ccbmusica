@@ -20,8 +20,8 @@ export class AppComponent {
   ) {
     this.authService.currentUser$.subscribe((user) => {
       this.logado = !!user;
-      this.email = user.email ?? '';
-      // console.log('usuaro', user)
+      this.email = user?.email ?? '';
+       // console.log('usuaro', user)
       // console.log('URL REAL AO INICIAR:', window.location.href);
     });
 
@@ -87,6 +87,14 @@ export class AppComponent {
     });
   }
 
+  get emRotaAdministracaoGeral(): boolean {
+    const rota = this.router.url.split('?')[0].split('#')[0];
+    return ['/setor', '/instrumento', '/usuarios'].includes(rota);
+  }
+
+  voltarParaSelecaoSetor(): void {
+    void this.router.navigateByUrl('/selecionar-setor');
+  }
   // carregando: any;
 
   logout() {

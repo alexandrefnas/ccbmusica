@@ -824,12 +824,20 @@ export class ExamesComponent implements OnInit {
   // }
 
   carregarDados(): void {
+    const usuario = this.auth.usuario;
+
+    if (!usuario) return;
+
+    if (usuario.perfil !== 'admin' && !usuario.idSetor) return;
+
     combineLatest([
       this.firestoreService.getExames(),
       this.firestoreService.getCandidato(),
       this.firestoreService.getIgrejas(),
       this.firestoreService.getSemestres(),
-      this.firestoreService.getCriterios(),
+      this.firestoreService.getCriterios(
+        usuario.perfil === 'admin' ? undefined : usuario.idSetor,
+      ),
     ]).subscribe(([exames, alunos, igrejas, grupos, criterios]) => {
       this.gruposExames = grupos;
       this.criteriosCadastrados = criterios;

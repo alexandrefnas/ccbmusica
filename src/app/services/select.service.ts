@@ -29,6 +29,7 @@ export type Modulo =
 
 export const LISTA_TIPO_USUARIO = [
   { value: 'admin', label: 'Admin' },
+  { value: 'gestor', label: 'Gestor' },
   { value: 'secretario', label: 'Secretário(a)' },
   { value: 'regional', label: 'Regional' },
   { value: 'encarregado', label: 'Encarregado' },

@@ -30,6 +30,16 @@
           <span>Trocar setor</span>
         </button>
 
+        <button
+          *ngIf="logado && authService.usuario?.perfil === 'admin' && !setorAtivo.podeCarregarDados && emRotaAdministracaoGeral"
+          type="button"
+          class="btn-trocar-setor"
+          title="Voltar para selecionar setor"
+          (click)="voltarParaSelecaoSetor()"
+        >
+          <i class="bi bi-arrow-left" aria-hidden="true"></i>
+          <span>Selecionar setor</span>
+        </button>
         <div class="usuario-log" [title]="email">
           <i class="bi bi-person-circle"></i>
         </div>

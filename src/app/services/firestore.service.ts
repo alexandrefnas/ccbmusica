@@ -15,7 +15,9 @@ import {
   updateDoc,
   where,
 } from '@angular/fire/firestore';
-import { Observable } from 'rxjs';
+import { Observable, of, map } from 'rxjs';
+import { SetorAtivoService } from './setor-ativo.service';
+import { AuthService } from './auth.service';
 
 export interface LogSistema {
   id?: string;
@@ -113,6 +115,7 @@ licoesAvaliadas?: LicaoAvaliada[];
 export interface Exames {
   id?: string;
   idAluno: string;
+  idSetor?: string; // obrigatorio no documento salvo; opcional na chamada do formulario
   idGrupoExame?: string;
   tipoExame: string;
   status: StatusExame;
@@ -170,6 +173,8 @@ export class FirestoreService {
   constructor(
     private firestore: Firestore,
     private auth: Auth,
+    private setorAtivo: SetorAtivoService,
+    private authService: AuthService,
   ) {}
 
   //// LOGS
@@ -277,12 +282,13 @@ export class FirestoreService {
   }
 
   getSemestres(): Observable<GrupoExames[]> {
-    const q = query(
-      collection(this.firestore, 'grupoExames'),
-      orderBy('grupoExame', 'desc'),
+    const idSetor = this.setorAtivo.idSetorAtivo;
+    if (!idSetor) return of([]);
+    const q = query(collection(this.firestore, 'grupoExames'), where('idSetor', '==', idSetor));
+    return (collectionData(q, { idField: 'id' }) as Observable<GrupoExames[]>).pipe(
+      map(grupos => [...grupos].sort((a, b) =>
+        (b.grupoExame || '').localeCompare(a.grupoExame || ''))),
     );
-
-    return collectionData(q, { idField: 'id' }) as Observable<GrupoExames[]>;
   }
 
   updateSemestres(id: string, data: Partial<GrupoExames>) {
@@ -298,14 +304,13 @@ export class FirestoreService {
 // CRITÉRIOS
 
 getCriterios(idSetor?: string): Observable<Criterio[]> {
-  const criteriosCollection = collection(this.firestore, 'criterios');
-  const consulta = idSetor
-    ? query(criteriosCollection, where('idSetor', '==', idSetor))
-    : criteriosCollection;
-
-  return collectionData(consulta, {
-    idField: 'id',
-  }) as Observable<Criterio[]>;
+  const setor = idSetor || this.setorAtivo.idSetorAtivo;
+  if (!setor) return of([]);
+  const consulta = query(
+    collection(this.firestore, 'criterios'),
+    where('idSetor', '==', setor),
+  );
+  return collectionData(consulta, { idField: 'id' }) as Observable<Criterio[]>;
 }
 
   async getCriterioPorId(id: string): Promise<Criterio | null> {
@@ -405,14 +410,25 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
   // EXAMES
 
   async addExame(dados: Exames) {
-    return this.criarComLog<Exames>('exames', dados);
+    // Derivacao obrigatoria do setor a partir do aluno real: nunca confiar no form.
+    if (!dados.idAluno) throw new Error('Aluno obrigatorio para solicitar exame.');
+    const alunoSnap = await getDoc(doc(this.firestore, 'candidatos', dados.idAluno));
+    if (!alunoSnap.exists()) throw new Error('Aluno nao encontrado ou sem acesso.');
+    const idSetor = alunoSnap.data()?.['idSetor'];
+    if (typeof idSetor !== 'string' || !idSetor) {
+      throw new Error('Aluno sem setor valido; exame nao cadastrado.');
+    }
+    if (idSetor !== this.setorAtivo.idSetorAtivo) {
+      throw new Error('Aluno fora do setor ativo; exame nao cadastrado.');
+    }
+    return this.criarComLog<Exames>('exames', { ...dados, idSetor });
   }
 
-  getExames() {
-    const dadosCollection = collection(this.firestore, 'exames');
-    return collectionData(dadosCollection, {
-      idField: 'id',
-    }) as Observable<Exames[]>;
+  getExames(): Observable<Exames[]> {
+    const idSetor = this.setorAtivo.idSetorAtivo;
+    if (!idSetor) return of([]);
+    const consulta = query(collection(this.firestore, 'exames'), where('idSetor', '==', idSetor));
+    return collectionData(consulta, { idField: 'id' }) as Observable<Exames[]>;
   }
 
   async updateExame(id: string, dados: Partial<Exames>) {
@@ -462,11 +478,17 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
     return this.criarComLog<Igrejas>('igrejas', dados);
   }
 
-  getIgrejas() {
-    const dadosCollection = collection(this.firestore, 'igrejas');
-    return collectionData(dadosCollection, {
-      idField: 'id',
-    }) as Observable<Igrejas[]>;
+  getIgrejas(consultaGlobalAdmin = false): Observable<Igrejas[]> {
+    const idSetor = this.setorAtivo.idSetorAtivo;
+    const base = collection(this.firestore, 'igrejas');
+    // O cadastro global de Usuarios precisa oferecer Comuns de todos os setores.
+    // Esse modo e explicitamente permitido somente ao Admin.
+    if (consultaGlobalAdmin && this.authService.usuario?.perfil === 'admin') {
+      return collectionData(base, { idField: 'id' }) as Observable<Igrejas[]>;
+    }
+    if (!idSetor) return of([]);
+    const consulta = query(base, where('idSetor', '==', idSetor));
+    return collectionData(consulta, { idField: 'id' }) as Observable<Igrejas[]>;
   }
 
   async updateIgrejas(id: string, dados: Partial<Igrejas>) {
@@ -599,11 +621,11 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
     });
   }
 
-  getCandidato() {
-    const dadosCollection = collection(this.firestore, 'candidatos');
-    return collectionData(dadosCollection, {
-      idField: 'id',
-    }) as Observable<Candidatos[]>;
+  getCandidato(): Observable<Candidatos[]> {
+    const idSetor = this.setorAtivo.idSetorAtivo;
+    if (!idSetor) return of([]);
+    const consulta = query(collection(this.firestore, 'candidatos'), where('idSetor', '==', idSetor));
+    return collectionData(consulta, { idField: 'id' }) as Observable<Candidatos[]>;
   }
 
   async updateCandidato(id: string, dados: Partial<Candidatos>) {

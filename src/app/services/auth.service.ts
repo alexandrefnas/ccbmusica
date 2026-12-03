@@ -15,6 +15,8 @@ import {
   docData,
   Firestore,
   getDoc,
+  query,
+  where,
   setDoc,
   updateDoc,
 } from '@angular/fire/firestore';
@@ -199,6 +201,27 @@ export class AuthService {
   getUsuario() {
     const dadosCollection = collection(this.firestore, 'usuarios');
     return collectionData(dadosCollection, {
+      idField: 'uid',
+    }) as Observable<Usuarios[]>;
+  }
+
+  // Listagem setorizada para usuarios nao administradores.
+  // O filtro de perfil e necessario porque as regras nao sao filtros.
+  getUsuariosPorSetor(idSetor: string): Observable<Usuarios[]> {
+    if (!idSetor) return of([]);
+
+    const consulta = query(
+      collection(this.firestore, 'usuarios'),
+      where('idSetor', '==', idSetor),
+      where('perfil', 'in', [
+        'regional',
+        'secretario',
+        'encarregado',
+        'instrutor',
+      ]),
+    );
+
+    return collectionData(consulta, {
       idField: 'uid',
     }) as Observable<Usuarios[]>;
   }

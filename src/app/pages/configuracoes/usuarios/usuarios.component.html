@@ -132,7 +132,7 @@
           </div>
 
           <div class="form-grid">
-            @if (usuarioEhAdmin()) {
+            @if (usuarioEhAdmin() && !ehPerfilGestor()) {
               <div class="campo">
                 <tcx-select
                   label="Setor"
@@ -144,15 +144,17 @@
               </div>
             }
 
-            <div class="campo">
-              <tcx-select
-                label="Comum"
-                placeholder=""
-                [niveisLimitados]="listaComunsSelect"
-                [formControl]="getControl('idComum')"
-                errorMessage="Campo obrigatório"
-              />
-            </div>
+            @if (!ehPerfilGestor()) {
+              <div class="campo">
+                <tcx-select
+                  label="Comum"
+                  placeholder=""
+                  [niveisLimitados]="listaComunsSelect"
+                  [formControl]="getControl('idComum')"
+                  errorMessage="Campo obrigatório"
+                />
+              </div>
+            }
 
             <div class="campo">
               <tcx-select
@@ -164,8 +166,92 @@
                 errorMessage="Campo obrigatório"
               />
             </div>
+            @if (usuarioEhAdmin() && ehPerfilGestor()) {
+              <div class="campo campo-completo">
+                <div class="gestor-setores">
+                  <div class="gestor-setores__cabecalho">
+                    <strong>Setores autorizados</strong>
+                    <span>{{ getControl('idSetores').value.length || 0 }} selecionado(s)</span>
+                  </div>
+                  <div class="gestor-setores__filtros">
+                    <input
+                      class="gestor-setores__busca"
+                      type="search"
+                      aria-label="Pesquisar setor"
+                      placeholder="Pesquisar setor ou cidade..."
+                      autocomplete="off"
+                      [value]="buscaSetorGestor"
+                      (input)="atualizarPesquisaSetorGestor($event)"
+                    />
+                    <label class="gestor-setores__somente">
+                      <input
+                        type="checkbox"
+                        [checked]="mostrarSomenteSetoresSelecionados"
+                        (change)="alternarFiltroSetoresGestor($event)"
+                      />
+                      <span>Somente selecionados</span>
+                    </label>
+                  </div>
+                  <div class="gestor-setores__lista">
+                    @for (setor of setoresGestorFiltrados; track setor.id) {
+                      @if (setor.id) {
+                        <label class="gestor-setores__item">
+                          <input
+                            type="checkbox"
+                            [checked]="setorGestorSelecionado(setor.id)"
+                            (change)="alternarSetorGestor(setor.id, $event)"
+                          />
+                          <span>{{ setor.nomeSetor }} - {{ setor.nomeCidade }}/{{ setor.estado }}</span>
+                        </label>
+                      }
+                    }
+                  </div>
+                  @if (listaSetores.length && !setoresGestorFiltrados.length) {
+                    <span class="gestor-setores__aviso">Nenhum setor encontrado para o filtro.</span>
+                  }
+                  @if (!listaSetores.length) {
+                    <span class="gestor-setores__aviso">Nenhum setor disponivel.</span>
+                  }
+                  <span class="gestor-setores__aviso">
+                    Selecione os setores vinculados a este Gestor.
+                    O salvamento somente funciona no projeto DEMO local com emuladores.
+                  </span>
+                </div>
+              </div>
+            }
           </div>
 
+          <!-- 5F3C - Permissoes Gestor no cadastro -->
+          @if (usuarioEhAdmin() && ehPerfilGestor()) {
+            <div class="acessos-container" formGroupName="acessos">
+              <div class="acessos-titulo">
+                <div>
+                  <h3>Permissões do Gestor</h3>
+                  <span>Permissões padrão ou personalizadas para este usuário.</span>
+                </div>
+                <tcx-button
+                  label="Aplicar padrão"
+                  descricao="Restaurar permissões padrão do Gestor"
+                  icon="bi bi-arrow-counterclockwise"
+                  type="button"
+                  (clicked)="aplicarPadraoGestor()"
+                />
+              </div>
+              <div class="modulo" *ngFor="let modulo of todosModulos" [formGroupName]="modulo">
+                <div class="modulo-nome">{{ modulo | titlecase }}</div>
+                <div class="permissoes">
+                  <label class="switch"><input type="checkbox" formControlName="read" />
+                    <span class="slider"></span><span class="label">Ler</span></label>
+                  <label class="switch"><input type="checkbox" formControlName="create" />
+                    <span class="slider"></span><span class="label">Criar</span></label>
+                  <label class="switch"><input type="checkbox" formControlName="update" />
+                    <span class="slider"></span><span class="label">Editar</span></label>
+                  <label class="switch"><input type="checkbox" formControlName="delete" />
+                    <span class="slider"></span><span class="label">Excluir</span></label>
+                </div>
+              </div>
+            </div>
+          }
           <!-- BOTÕES -->
           <div class="linhaButton">
             <div class="button-container">
@@ -174,7 +260,7 @@
                 type="submit"
                 [labelOn]="true"
                 icon="bi bi-floppy"
-                [disabled]="carregando"
+                [disabled]="carregando || (ehPerfilGestor() && !podeSalvarGestorDemo())"
               />
             </div>
           </div>
@@ -218,6 +304,17 @@
           </div>
 
           <div class="form-grid">
+            @if (dadosParaEditar?.perfil === 'gestor') {
+              <div class="campo campo-completo">
+                <tcx-text
+                  label="Nome"
+                  type="text"
+                  [formControl]="getControl('nome')"
+                  [required]="true"
+                  errorMessage="Informe o nome do Gestor."
+                />
+              </div>
+            }
             <div class="campo">
               <tcx-select
                 label="Perfil"
@@ -228,6 +325,59 @@
                 errorMessage="Campo obrigatório"
               />
             </div>
+            @if (usuarioEhAdmin() && ehPerfilGestor()) {
+              <div class="campo campo-completo">
+                <div class="gestor-setores">
+                  <div class="gestor-setores__cabecalho">
+                    <strong>Setores autorizados</strong>
+                    <span>{{ getControl('idSetores').value.length || 0 }} selecionado(s)</span>
+                  </div>
+                  <div class="gestor-setores__filtros">
+                    <input
+                      class="gestor-setores__busca"
+                      type="search"
+                      aria-label="Pesquisar setor"
+                      placeholder="Pesquisar setor ou cidade..."
+                      autocomplete="off"
+                      [value]="buscaSetorGestor"
+                      (input)="atualizarPesquisaSetorGestor($event)"
+                    />
+                    <label class="gestor-setores__somente">
+                      <input
+                        type="checkbox"
+                        [checked]="mostrarSomenteSetoresSelecionados"
+                        (change)="alternarFiltroSetoresGestor($event)"
+                      />
+                      <span>Somente selecionados</span>
+                    </label>
+                  </div>
+                  <div class="gestor-setores__lista">
+                    @for (setor of setoresGestorFiltrados; track setor.id) {
+                      @if (setor.id) {
+                        <label class="gestor-setores__item">
+                          <input
+                            type="checkbox"
+                            [checked]="setorGestorSelecionado(setor.id)"
+                            (change)="alternarSetorGestor(setor.id, $event)"
+                          />
+                          <span>{{ setor.nomeSetor }} - {{ setor.nomeCidade }}/{{ setor.estado }}</span>
+                        </label>
+                      }
+                    }
+                  </div>
+                  @if (listaSetores.length && !setoresGestorFiltrados.length) {
+                    <span class="gestor-setores__aviso">Nenhum setor encontrado para o filtro.</span>
+                  }
+                  @if (!listaSetores.length) {
+                    <span class="gestor-setores__aviso">Nenhum setor disponivel.</span>
+                  }
+                  <span class="gestor-setores__aviso">
+                    Selecione os setores vinculados a este Gestor.
+                    O salvamento somente funciona no projeto DEMO local com emuladores.
+                  </span>
+                </div>
+              </div>
+            }
           </div>
         </div>
 
@@ -237,6 +387,15 @@
               <h3>Permissões</h3>
               <span> Controle as ações disponíveis para cada módulo. </span>
             </div>
+            @if (dadosParaEditar?.perfil === 'gestor' && usuarioEhAdmin()) {
+              <tcx-button
+                label="Aplicar padrão"
+                descricao="Restaurar permissões padrão do Gestor"
+                icon="bi bi-arrow-counterclockwise"
+                type="button"
+                (clicked)="aplicarPadraoGestor()"
+              />
+            }
           </div>
 
           <div
@@ -286,11 +445,12 @@
                 type="submit"
                 [labelOn]="true"
                 icon="bi bi-floppy"
-                [disabled]="!houveAlteracao"
+                [disabled]="!houveAlteracao || carregando || (dadosParaEditar?.perfil === 'gestor' ? !podeSalvarGestorDemo() : ehPerfilGestor())"
               />
             </div>
           </div>
         </div>
+
 
         <!-- <div class="form-actions">
           <tcx-button

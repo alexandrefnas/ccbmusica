@@ -996,3 +996,101 @@
   }
 
 }
+/* 5E.2A - Selecao dos setores autorizados para Gestor */
+.gestor-setores {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--cor-borda);
+  border-radius: 8px;
+  background: var(--cor-input-fundo);
+}
+
+.gestor-setores__cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--cor-texto);
+  font-size: 13px;
+}
+
+.gestor-setores__cabecalho span,
+.gestor-setores__aviso {
+  font-size: 12px;
+  opacity: 0.75;
+  color: var(--cor-texto);
+}
+
+.gestor-setores__lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.gestor-setores__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--cor-borda);
+  border-radius: 6px;
+  color: var(--cor-texto);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gestor-setores__item:hover {
+  background: rgba(120, 145, 180, 0.08);
+}
+
+.gestor-setores__item input {
+  flex-shrink: 0;
+}
+/* 5F.2 - Pesquisa e filtro da selecao multissetor. */
+.gestor-setores__filtros {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.gestor-setores__busca {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--cor-borda);
+  border-radius: 6px;
+  background: var(--cor-input-fundo);
+  color: var(--cor-texto);
+  font: inherit;
+  font-size: 13px;
+}
+
+.gestor-setores__busca:focus-visible {
+  outline: 2px solid #297fe5;
+  outline-offset: 1px;
+}
+
+.gestor-setores__somente {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--cor-texto);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gestor-setores__lista {
+  max-height: 230px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}

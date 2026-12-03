@@ -13,6 +13,33 @@
     </header>
 
     <div class="selecao-conteudo">
+      <!-- Ferramentas globais: somente Admin, independentemente do setor ativo. -->
+      <section *ngIf="ehAdministrador" class="admin-global" aria-label="Administração geral">
+        <div class="admin-global-cabecalho">
+          <div>
+            <h3>Administração geral</h3>
+            <p>Cadastros compartilhados, sem necessidade de selecionar um setor.</p>
+          </div>
+        </div>
+
+        <div class="admin-global-grid">
+          <button type="button" class="admin-global-card" (click)="abrirAdministracaoGeral('/setor')">
+            <span class="admin-global-icone"><i class="bi bi-diagram-3" aria-hidden="true"></i></span>
+            <span>Setores</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="admin-global-card" (click)="abrirAdministracaoGeral('/instrumento')">
+            <span class="admin-global-icone"><i class="bi bi-music-note-beamed" aria-hidden="true"></i></span>
+            <span>Instrumentos</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="admin-global-card" (click)="abrirAdministracaoGeral('/usuarios')">
+            <span class="admin-global-icone"><i class="bi bi-people" aria-hidden="true"></i></span>
+            <span>Usuários</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+      </section>
       <p class="selecao-orientacao">
         Os dados do sistema serão apresentados conforme
         o setor selecionado e suas permissões de acesso.
