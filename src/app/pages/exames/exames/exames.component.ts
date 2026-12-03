@@ -9,7 +9,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { combineLatest } from 'rxjs';
+import { combineLatest, tap } from 'rxjs';
 
 import { ModalComponent } from '../../../modal/modal/modal.component';
 import { ButtonComponent } from '../../../component/button/button.component';
@@ -195,7 +195,7 @@ export class ExamesComponent implements OnInit {
   listaPratico = listaPeriodoPratico;
 
   abrirModalLeitor = false;
-  criteriosCadastrados: Criterio[] = [];
+  // criteriosCadastrados: Criterio[] = [];
 
   criteriosDaFicha: Criterio[] = [];
 
@@ -342,7 +342,7 @@ export class ExamesComponent implements OnInit {
       this.liberaCriar = this.permissao('create');
       this.liberaDeletar = this.permissao('delete');
 
-      this.carregarAlunos();
+      // this.carregarAlunos();
       // this.carregarGrupoExames();
       this.carregarDados();
     });
@@ -454,16 +454,16 @@ export class ExamesComponent implements OnInit {
     return (this.filtroStatus = !this.filtroStatus);
   }
 
-  carregarAlunos(): void {
-    this.firestoreService.getCandidato().subscribe((lista: Candidatos[]) => {
-      this.listaAlunos = lista
-        .map((a) => ({
-          value: a.id!,
-          label: a.nomeAluno?.toLocaleUpperCase('pt-BR') || '',
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label));
-    });
-  }
+  // carregarAlunos(): void {
+  //   this.firestoreService.getCandidato().subscribe((lista: Candidatos[]) => {
+  //     this.listaAlunos = lista
+  //       .map((a) => ({
+  //         value: a.id!,
+  //         label: a.nomeAluno?.toLocaleUpperCase('pt-BR') || '',
+  //       }))
+  //       .sort((a, b) => a.label.localeCompare(b.label));
+  //   });
+  // }
 
   // carregarDados(): void {
   //   combineLatest([
@@ -829,10 +829,9 @@ export class ExamesComponent implements OnInit {
       this.firestoreService.getCandidato(),
       this.firestoreService.getIgrejas(),
       this.firestoreService.getSemestres(),
-      this.firestoreService.getCriterios(),
-    ]).subscribe(([exames, alunos, igrejas, grupos, criterios]) => {
+    ]).subscribe(([exames, alunos, igrejas, grupos]) => {
       this.gruposExames = grupos;
-      this.criteriosCadastrados = criterios;
+      // this.criteriosCadastrados = criterios;
 
       if (!this.auth.temPermissao('exames', 'read')) {
         this.dados = [];
@@ -844,6 +843,13 @@ export class ExamesComponent implements OnInit {
       const alunosPermitidos = alunos.filter((a) =>
         this.auth.temAcessoAoRegistro(a),
       );
+
+      this.listaAlunos = alunosPermitidos
+        .map((a) => ({
+          value: a.id!,
+          label: a.nomeAluno?.toLocaleUpperCase('pt-BR') || '',
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label));
 
       const idsAlunosPermitidos = alunosPermitidos.map((a) => a.id);
 
@@ -973,7 +979,52 @@ export class ExamesComponent implements OnInit {
     this.limparSelecaoExames();
   }
 
-  private carregarCriteriosDaFicha(exame: Exames): boolean {
+  // private carregarCriteriosDaFicha(exame: Exames): boolean {
+  //   const grupo = this.gruposExames.find(
+  //     (item) => item.id === exame.idGrupoExame,
+  //   );
+
+  //   if (!grupo) {
+  //     this.snackBar.open('Grupo de avaliação não encontrado.', 'Fechar', {
+  //       duration: 3000,
+  //     });
+
+  //     return false;
+  //   }
+
+  //   const idsSelecionados = grupo.criteriosSelecionados ?? [];
+
+  //   this.criteriosDaFicha = idsSelecionados
+  //     .map((idCriterio) =>
+  //       this.criteriosCadastrados.find(
+  //         (criterio) =>
+  //           criterio.id === idCriterio &&
+  //           criterio.tipoExame === exame.tipoExame &&
+  //           // Vinculo por setor; criterio historico sem idSetor e mantido
+  //           // somente quando ja referenciado pelo grupo existente.
+  //           (criterio.idSetor === grupo.idSetor || !criterio.idSetor),
+  //       ),
+  //     )
+  //     .filter((criterio): criterio is Criterio => !!criterio);
+
+  //   if (!this.criteriosDaFicha.length) {
+  //     this.snackBar.open(
+  //       'Nenhum critério compatível foi encontrado para este exame.',
+  //       'Fechar',
+  //       {
+  //         duration: 4000,
+  //       },
+  //     );
+
+  //     return false;
+  //   }
+
+  //   return true;
+  // }
+
+  private async carregarCriteriosDaFicha(exame: Exames): Promise<boolean> {
+    this.criteriosDaFicha = [];
+
     const grupo = this.gruposExames.find(
       (item) => item.id === exame.idGrupoExame,
     );
@@ -988,32 +1039,45 @@ export class ExamesComponent implements OnInit {
 
     const idsSelecionados = grupo.criteriosSelecionados ?? [];
 
-    this.criteriosDaFicha = idsSelecionados
-      .map((idCriterio) =>
-        this.criteriosCadastrados.find(
-          (criterio) =>
-            criterio.id === idCriterio &&
-            criterio.tipoExame === exame.tipoExame &&
-            // Vinculo por setor; criterio historico sem idSetor e mantido
-            // somente quando ja referenciado pelo grupo existente.
-            (criterio.idSetor === grupo.idSetor || !criterio.idSetor),
-        ),
-      )
-      .filter((criterio): criterio is Criterio => !!criterio);
+    try {
+      const criterios = await Promise.all(
+        idsSelecionados.map((id) => this.firestoreService.getCriterioPorId(id)),
+      );
 
-    if (!this.criteriosDaFicha.length) {
+      const criteriosValidos = criterios.filter(
+        (criterio): criterio is Criterio =>
+          !!criterio &&
+          criterio.tipoExame === exame.tipoExame &&
+          (criterio.idSetor === grupo.idSetor || !criterio.idSetor),
+      );
+
+      if (
+        !criteriosValidos.length ||
+        criteriosValidos.length !== idsSelecionados.length
+      ) {
+        this.snackBar.open(
+          'Não foi possível localizar todos os critérios da avaliação.',
+          'Fechar',
+          { duration: 4000 },
+        );
+
+        return false;
+      }
+
+      this.criteriosDaFicha = criteriosValidos;
+
+      return true;
+    } catch (erro) {
+      console.error('[EXAMES] Erro ao carregar critérios:', erro);
+
       this.snackBar.open(
-        'Nenhum critério compatível foi encontrado para este exame.',
+        'Não foi possível carregar os critérios da avaliação.',
         'Fechar',
-        {
-          duration: 4000,
-        },
+        { duration: 4000 },
       );
 
       return false;
     }
-
-    return true;
   }
 
   buscarAvaliacaoDoGrupo(exame: Exames, ordem: number): any | null {
@@ -1038,71 +1102,13 @@ export class ExamesComponent implements OnInit {
     this.aplicarFiltroStatus();
     this.limparSelecaoExames();
   }
-  // abrirFichaAvaliacao(exame: ExameTabela): void {
-  //   this.exameSelecionado = exame;
-
-  //   this.somaPontosFicha = '';
-  //   this.pontuacaoFinalFicha = '';
-  //   this.resultadoFicha = '';
-
-  //   this.tabelaVisivel = false;
-  // }
-
-  // abrirFichaAvaliacao(exame: ExameTabela): void {
-  //   const etapa = exame.etapas.find((e) => e.ordem === exame.etapaAtual);
-
-  //   if (!etapa) {
-  //     this.snackBar.open('Nenhuma etapa disponível.', 'Fechar', {
-  //       duration: 3000,
-  //     });
-  //     return;
-  //   }
-
-  //   const configEtapa = this.buscarAvaliacaoDoGrupo(exame, etapa.ordem);
-
-  //   if (!configEtapa) {
-  //     this.snackBar.open(
-  //       'Configuração da etapa não encontrada no grupo.',
-  //       'Fechar',
-  //       {
-  //         duration: 3000,
-  //       },
-  //     );
-  //     return;
-  //   }
-
-  //   this.exameSelecionado = exame;
-  //   this.etapaSelecionada = etapa;
-  //   this.configEtapaSelecionada = configEtapa;
-
-  //   this.notaForm.reset();
-
-  //   this.notaForm.patchValue({
-  //     nota: etapa.nota ?? '',
-  //     professorLancamento:
-  //       etapa.professorLancamento || this.auth.usuario?.nome || '',
-  //     observacaoLancamento: etapa.observacaoLancamento || '',
-  //   });
-
-  //   this.avaliacaoFicha = {
-  //     pulsacao: null,
-  //     leituraMusical: null,
-  //     movimentoConducao: null,
-  //   };
-
-  //   this.somaPontosFicha = '';
-  //   this.pontuacaoFinalFicha = '';
-  //   this.resultadoFicha = '';
-
-  //   this.tabelaVisivel = false;
-  // }
 
   lancarNotaGabarito(): void {
     this.abrirModalLeitor = !this.abrirModalLeitor;
   }
 
-  abrirFichaAvaliacao(exame: ExameTabela): void {
-    this.modoFichaAvaliacao = true;
+  async abrirFichaAvaliacao(exame: ExameTabela): Promise<void> {
+    // this.modoFichaAvaliacao = true;
     const etapa = exame.etapas.find((item) => item.ordem === exame.etapaAtual);
 
     if (!etapa) {
@@ -1127,9 +1133,11 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
-    if (!this.carregarCriteriosDaFicha(exame)) {
+    if (!(await this.carregarCriteriosDaFicha(exame))) {
       return;
     }
+
+    this.modoFichaAvaliacao = true;
 
     this.exameSelecionado = exame;
     this.etapaSelecionada = etapa;
