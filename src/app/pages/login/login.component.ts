@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -16,14 +17,86 @@ export class LoginComponent {
   senha = '';
   erro = '';
   carregando = false;
+  readonly exibirLogin = signal(false);
+  modoRecuperacao = false;
+  mostrarSenha = false;
+  emailRecuperacao = '';
+  carregandoRecuperacao = false;
+  erroRecuperacao = '';
+  mensagemRecuperacao = '';
 
   constructor(
     private authService: AuthService,
     private router: Router,
     private alertService: AlertService,
-  ) {}
+  ) {
+    this.authService.currentUser$.pipe(takeUntilDestroyed()).subscribe((user) => {
+      this.exibirLogin.set(user === null);
+      if (user && !this.carregando) {
+        void this.router.navigateByUrl('/home', { replaceUrl: true });
+      }
+    });
+  }
+
+  abrirRecuperacao(): void {
+    if (!this.exibirLogin() || this.carregando) return;
+    this.mostrarSenha = false;
+    this.emailRecuperacao = this.email.trim();
+    this.senha = '';
+    this.erro = '';
+    this.erroRecuperacao = '';
+    this.mensagemRecuperacao = '';
+    this.modoRecuperacao = true;
+  }
+
+  voltarLogin(): void {
+    if (this.carregandoRecuperacao) return;
+    this.modoRecuperacao = false;
+    this.erroRecuperacao = '';
+    this.mensagemRecuperacao = '';
+  }
+
+  async recuperarSenha(formularioValido: boolean): Promise<void> {
+    if (!this.exibirLogin() || !this.modoRecuperacao || this.carregandoRecuperacao) return;
+    this.erroRecuperacao = '';
+    this.mensagemRecuperacao = '';
+    const email = this.emailRecuperacao.trim();
+    if (!formularioValido || !email) {
+      this.erroRecuperacao = 'Informe um e-mail válido.';
+      return;
+    }
+    const confirmacao = 'Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha. Confira também a caixa de spam.';
+    this.carregandoRecuperacao = true;
+    try {
+      await this.authService.recuperarSenha(email);
+      this.mensagemRecuperacao = confirmacao;
+    } catch (err: unknown) {
+      const codigo = (err as { code?: string } | null)?.code;
+      switch (codigo) {
+        case 'auth/user-not-found':
+        case 'auth/user-disabled':
+          this.mensagemRecuperacao = confirmacao;
+          break;
+        case 'auth/invalid-email':
+          this.erroRecuperacao = 'Informe um e-mail válido.';
+          break;
+        case 'auth/too-many-requests':
+          this.erroRecuperacao = 'Muitas tentativas. Aguarde e tente novamente.';
+          break;
+        case 'auth/network-request-failed':
+          this.erroRecuperacao = 'Falha de conexão. Verifique sua internet e tente novamente.';
+          break;
+        default:
+          this.erroRecuperacao = 'Não foi possível solicitar a recuperação. Tente novamente mais tarde.';
+      }
+    } finally {
+      this.carregandoRecuperacao = false;
+    }
+  }
 
   async login() {
+    if (!this.exibirLogin() || this.modoRecuperacao || this.carregando) return;
+    this.mostrarSenha = false;
     this.erro = '';
     this.carregando = true;
 
@@ -32,7 +105,7 @@ export class LoginComponent {
 
       // console.log('👤 Usuário logado:', this.authService.usuario);
 
-      this.router.navigate(['/home']);
+      await this.router.navigateByUrl('/home', { replaceUrl: true });
     } catch (err) {
       this.alertService.erro('❌ Erro ao fazer login');
       this.erro = 'Email ou senha inválidos';

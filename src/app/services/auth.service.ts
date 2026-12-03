@@ -26,6 +26,7 @@ import {
   EmailAuthProvider,
   getAuth,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
   updatePassword,
 } from 'firebase/auth';
 import {
@@ -122,6 +123,10 @@ export class AuthService {
   async aguardarAuth(): Promise<User | null> {
     await this.auth.authStateReady();
     return this.auth.currentUser;
+  }
+
+  async recuperarSenha(email: string): Promise<void> {
+    await sendPasswordResetEmail(this.auth, email.trim());
   }
 
   async login(email: string, senha: string): Promise<void> {

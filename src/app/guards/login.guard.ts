@@ -1,7 +1,6 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, PLATFORM_ID } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { combineLatest, filter, map, take } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 
 export const loginGuard: CanActivateFn = () => {
@@ -13,13 +12,9 @@ export const loginGuard: CanActivateFn = () => {
     return true;
   }
 
-  return combineLatest([auth.authInicializado$, auth.currentUser$]).pipe(
-    filter(([inicializado]) => inicializado === true),
-    take(1),
-    map(([_, userAuth]) => {
-      return userAuth ? router.parseUrl('/home') : true;
-    }),
-  );
+  return auth.aguardarAuth().then((user) => {
+    return user ? router.parseUrl('/home') : true;
+  });
 };
 
 // import { isPlatformBrowser } from '@angular/common';

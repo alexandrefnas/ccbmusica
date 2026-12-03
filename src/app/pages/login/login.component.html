@@ -1,29 +1,175 @@
-<div class="login-container">
-  <div class="login-titulo">
-    <h2>Controle de Testes e Exames</h2>
-    <label>Informe email e senha para acessar </label>
+<main class="login-page" *ngIf="exibirLogin()">
+  <div class="login-content">
+    <section class="login-card" aria-labelledby="login-titulo">
+      <header class="identidade">
+        <img
+          class="logo"
+          src="icons/icon-192x192.png"
+          alt="CCB Música"
+          width="72"
+          height="72"
+        />
+        <h1>CCB Música</h1>
+        <p class="descricao">Controle de Testes e Exames</p>
+      </header>
+      <div class="introducao">
+        <i *ngIf="modoRecuperacao" class="bi bi-key" aria-hidden="true"></i>
+        <h2 id="login-titulo">
+          {{ modoRecuperacao ? "Redefinir senha" : "" }}
+        </h2>
+        <p>
+          {{
+            modoRecuperacao
+              ? "Informe seu e-mail para receber as instruções de recuperação."
+              : "Informe seus dados para acessar o sistema."
+          }}
+        </p>
+      </div>
+      <form
+        class="login-form"
+        *ngIf="!modoRecuperacao"
+        (ngSubmit)="login()"
+        #form="ngForm"
+        [attr.aria-busy]="carregando"
+      >
+        <div class="campo">
+          <label for="login-email">E-mail</label>
+          <div class="campo-input">
+            <i class="bi bi-envelope" aria-hidden="true"></i>
+            <input
+              id="login-email"
+              type="email"
+              name="email"
+              [(ngModel)]="email"
+              placeholder="Digite seu e-mail"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              email
+              [readOnly]="carregando"
+            />
+          </div>
+        </div>
+        <div class="campo">
+          <label for="login-senha">Senha</label>
+          <div class="campo-input">
+            <i class="bi bi-lock" aria-hidden="true"></i>
+            <input
+              id="login-senha"
+              [type]="mostrarSenha ? 'text' : 'password'"
+              name="senha"
+              [(ngModel)]="senha"
+              placeholder="Digite sua senha"
+              autocomplete="current-password"
+              required
+              [readOnly]="carregando"
+            />
+            <button
+              class="mostrar-senha"
+              type="button"
+              (click)="mostrarSenha = !mostrarSenha"
+              [disabled]="carregando"
+              [attr.aria-label]="
+                mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'
+              "
+              [attr.aria-pressed]="mostrarSenha"
+            >
+              <i
+                class="bi"
+                [ngClass]="mostrarSenha ? 'bi-eye-slash' : 'bi-eye'"
+                aria-hidden="true"
+              ></i>
+            </button>
+          </div>
+          <button
+            class="atalho-recuperacao"
+            type="button"
+            [disabled]="carregando"
+            (click)="abrirRecuperacao()"
+          >
+            Esqueci minha senha
+          </button>
+        </div>
+        <p *ngIf="erro" class="erro" role="alert">{{ erro }}</p>
+        <button
+          class="botao-principal"
+          type="submit"
+          [disabled]="carregando || !form.valid"
+        >
+          <span *ngIf="carregando" class="spinner" aria-hidden="true"></span>
+          {{ carregando ? "Validando acesso..." : "Entrar" }}
+          <i
+            *ngIf="!carregando"
+            class="bi bi-box-arrow-in-right"
+            aria-hidden="true"
+          ></i>
+        </button>
+      </form>
+      <form
+        class="login-form"
+        *ngIf="modoRecuperacao"
+        (ngSubmit)="recuperarSenha(formRecuperacao.valid === true)"
+        #formRecuperacao="ngForm"
+        [attr.aria-busy]="carregandoRecuperacao"
+      >
+        <div class="campo">
+          <label for="emailRecuperacao">E-mail cadastrado</label>
+          <div class="campo-input">
+            <i class="bi bi-envelope" aria-hidden="true"></i>
+            <input
+              id="emailRecuperacao"
+              type="email"
+              name="emailRecuperacao"
+              [(ngModel)]="emailRecuperacao"
+              placeholder="Digite seu e-mail"
+              autocomplete="email"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              email
+              [readOnly]="carregandoRecuperacao"
+            />
+          </div>
+        </div>
+        <p *ngIf="erroRecuperacao" class="erro" role="alert">
+          {{ erroRecuperacao }}
+        </p>
+        <p
+          *ngIf="mensagemRecuperacao"
+          class="mensagem-recuperacao"
+          role="status"
+        >
+          {{ mensagemRecuperacao }}
+        </p>
+        <button
+          class="botao-principal"
+          type="submit"
+          [disabled]="carregandoRecuperacao || !formRecuperacao.valid"
+        >
+          <span
+            *ngIf="carregandoRecuperacao"
+            class="spinner"
+            aria-hidden="true"
+          ></span>
+          {{
+            carregandoRecuperacao ? "Enviando..." : "Enviar link de recuperação"
+          }}
+        </button>
+        <button
+          class="voltar-login"
+          type="button"
+          [disabled]="carregandoRecuperacao"
+          (click)="voltarLogin()"
+        >
+          <i class="bi bi-arrow-left" aria-hidden="true"></i> Voltar ao login
+        </button>
+      </form>
+      <footer class="card-rodape">
+        <i class="bi bi-shield-check" aria-hidden="true"></i> Ambiente de acesso
+        seguro
+      </footer>
+    </section>
+    <p class="rodape">CCB Música · Sistema de uso interno</p>
   </div>
-  <div>
-    <form (ngSubmit)="login()" #form="ngForm">
-      <input
-        type="email"
-        name="email"
-        [(ngModel)]="email"
-        placeholder="Email"
-        required
-      />
-      <input
-        type="password"
-        name="senha"
-        [(ngModel)]="senha"
-        placeholder="Senha"
-        required
-      />
-      <!-- <button type="submit">Entrar</button> -->
-      <button type="submit" [disabled]="carregando">
-        {{ carregando ? "Entrando..." : "Entrar" }}
-      </button>
-      <div *ngIf="erro" style="color: red">{{ erro }}</div>
-    </form>
-  </div>
-</div>
+</main>
