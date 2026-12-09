@@ -1,0 +1,95 @@
+import { CommonModule } from '@angular/common';
+import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { combineLatest, switchMap, of } from 'rxjs';
+import { AuthService } from '../../services/auth.service';
+import { Candidatos, Exames, GrupoExames, Igrejas, FirestoreService } from '../../services/firestore.service';
+import { exameEstaAusente } from '../../services/exame-ausencia';
+import { listaPeriodo, listaPeriodoPratico } from '../../services/select.service';
+
+type Linha = { nome: string; total: number; aprovado: number; reprovado: number; ausente: number; agendado: number; andamento: number; recuperacao: number; cancelado: number; outros: number };
+@Component({selector: 'app-dashboard', standalone: true, imports: [CommonModule], templateUrl: './dashboard.component.html', styleUrl: './dashboard.component.css'})
+export class DashboardComponent implements OnInit {
+  private destroyRef = inject(DestroyRef);
+  verHistorico = false;
+  carregando = true;
+  erro = false;
+  permitido = false;
+  pendentes = 0;
+  atual = this.resumo('Exames atuais', []);
+  historico = this.resumo('Histórico', []);
+  grupos: Linha[] = [];
+  gruposHistoricos: Linha[] = [];
+  tipos: Linha[] = [];
+  tiposHistoricos: Linha[] = [];
+  igrejasAtuais: Linha[] = [];
+  igrejasHistoricas: Linha[] = [];
+  anos: string[] = [];
+  ano = String(new Date().getFullYear());
+  private examesFechados: Exames[] = [];
+  private mapaGrupos = new Map<string, GrupoExames>();
+  private alunos: Candidatos[] = [];
+  private igrejas: Igrejas[] = [];
+  constructor(private firestore: FirestoreService, private auth: AuthService, private router: Router) {}
+  ngOnInit(): void {
+    this.auth.getUsuarioAtualObservable().pipe(switchMap(usuario => {
+      this.permitido = !!usuario && (this.auth.temPermissao('exames', 'read') || this.auth.temPermissao('solicitacoes', 'read') || this.auth.temPermissao('candidatos', 'read'));
+      this.carregando = this.permitido;
+      return this.permitido ? combineLatest([this.firestore.getExames(), this.firestore.getCandidato(), this.firestore.getIgrejas(), this.firestore.getSemestres()]) : of(null);
+    }), takeUntilDestroyed(this.destroyRef)).subscribe({next: dados => {
+      this.carregando = false;
+      if (!dados) return;
+      const [exames, alunos, igrejas, grupos] = dados;
+      this.alunos = alunos.filter(a => this.auth.temAcessoAoRegistro(a));
+      this.igrejas = igrejas;
+      const ids = new Set(this.alunos.map(a => a.id));
+      const permitidos = exames.filter(e => ids.has(e.idAluno));
+      this.mapaGrupos = new Map(grupos.filter(g => !!g.id).map(g => [g.id!, g]));
+      const atuais = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.has(e.idGrupoExame) && this.mapaGrupos.get(e.idGrupoExame)?.concluido !== true);
+      this.pendentes = permitidos.filter(e => e.status === 'solicitado').length;
+      this.examesFechados = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.get(e.idGrupoExame)?.concluido === true);
+      this.atual = this.resumo('Exames atuais', atuais);
+      this.grupos = this.porGrupo(atuais);
+      this.tipos = this.porTipo(atuais);
+      this.igrejasAtuais = this.porIgreja(atuais);
+      this.anos = [...new Set([String(new Date().getFullYear()), ...this.examesFechados.map(e => this.anoGrupo(e))])].sort().reverse();
+      this.filtrarAno(this.ano);
+    }, error: () => { this.carregando = false; this.erro = true; }});
+  }
+  get liberaAcessoExames(): boolean { return this.auth.temPermissao('exames', 'read'); }
+  abrirExames(): void { if (this.liberaAcessoExames) this.router.navigate(['/exames']); }
+  private anoGrupo(e: Exames): string {
+    const g = this.mapaGrupos.get(e.idGrupoExame || '');
+    return `${g?.grupoExame || ''} ${g?.descricao || ''}`.match(/\b(?:19|20)\d{2}\b/)?.[0] || g?.criadoEm?.match(/^\d{4}/)?.[0] || 'Sem ano';
+  }
+  filtrarAno(ano: string): void {
+    this.ano = ano;
+    const lista = this.examesFechados.filter(e => ano === 'todos' || this.anoGrupo(e) === ano);
+    this.historico = this.resumo('Histórico', lista);
+    this.gruposHistoricos = this.porGrupo(lista);
+    this.tiposHistoricos = this.porTipo(lista);
+    this.igrejasHistoricas = this.porIgreja(lista);
+  }
+  private resumo(nome: string, exames: Exames[]): Linha {
+    const r: Linha = {nome, total: exames.length, aprovado: 0, reprovado: 0, ausente: 0, agendado: 0, andamento: 0, recuperacao: 0, cancelado: 0, outros: 0};
+    for (const e of exames) {
+      const status = exameEstaAusente(e, this.mapaGrupos.get(e.idGrupoExame || '')) ? 'ausente' : e.status;
+      switch (status) {
+        case 'aprovado': case 'reprovado': case 'ausente': case 'agendado': case 'recuperacao': case 'cancelado': r[status]++; break;
+        case 'emAndamento': r.andamento++; break;
+        default: r.outros++;
+      }
+    }
+    return r;
+  }
+  private agrupar(exames: Exames[], chave: (e: Exames) => string, nome: (id: string) => string): Linha[] {
+    const mapa = new Map<string, Exames[]>();
+    for (const e of exames) { const id = chave(e); const lista = mapa.get(id) || []; lista.push(e); mapa.set(id, lista); }
+    return Array.from(mapa, ([id, lista]) => this.resumo(nome(id), lista)).sort((a,b) => a.nome.localeCompare(b.nome));
+  }
+  private porGrupo(exames: Exames[]): Linha[] { return this.agrupar(exames, e => e.idGrupoExame || '', id => { const g = this.mapaGrupos.get(id); return `${g?.grupoExame || ''} ${g?.descricao || ''}`.trim(); }); }
+  private porTipo(exames: Exames[]): Linha[] { return this.agrupar(exames, e => `${e.tipoExame}|${e.categoriaExame}`, id => { const [tipo, categoria] = id.split('|'); const msa = tipo === '001'; return `${msa ? 'MSA' : tipo === '002' ? 'Instrumento' : tipo} · ${(msa ? listaPeriodo : listaPeriodoPratico).find(p => p.value === categoria)?.label || categoria}`; }); }
+  private porIgreja(exames: Exames[]): Linha[] { const alunos = new Map(this.alunos.map(a => [a.id, a.idComum])); const igrejas = new Map(this.igrejas.map(i => [i.id, i.nomeCongregacao])); return this.agrupar(exames, e => alunos.get(e.idAluno) || '', id => igrejas.get(id) || 'Igreja não identificada'); }
+  percentual(n: number, total: number): number { return total ? n / total * 100 : 0; }
+}
