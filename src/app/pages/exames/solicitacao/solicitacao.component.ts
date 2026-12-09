@@ -1,3 +1,4 @@
+import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { Component, ViewChild } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
@@ -495,6 +496,7 @@ export class SolicitacaoComponent {
             exame.etapaAtual,
           );
 
+          const statusEfetivo = exameEstaAusente(exame, grupos.find(g => g.id === exame.idGrupoExame)) ? 'ausente' : exame.status;
           return {
             ...exame,
             // dataAgendada: converterISOParaBR(
@@ -517,7 +519,8 @@ export class SolicitacaoComponent {
             categoriaExameLabel: this.buscarCategoriaExame(
               exame.categoriaExame || '',
             ),
-            statusLabel: this.formatarStatus(exame.status),
+            statusEfetivo,
+            statusLabel: this.formatarStatus(statusEfetivo),
             // etapaAtualLabel:
             //   exame.status === 'aprovado'
             //     ? 'CONCLUÍDO'
@@ -662,7 +665,7 @@ export class SolicitacaoComponent {
 
     if (this.statusFiltro !== 'TODOS') {
       dadosFiltrados = dadosFiltrados.filter(
-        (item) => item.status === this.statusFiltro,
+        (item) => item.statusEfetivo === this.statusFiltro,
       );
     }
 
@@ -794,6 +797,7 @@ export class SolicitacaoComponent {
         exame.tipoExame === tipoExame &&
         exame.categoriaExame === categoriaExame &&
         exame.status !== 'reprovado' &&
+        !exameEstaAusente(exame, this.gruposExames.find(g => g.id === exame.idGrupoExame)) &&
         exame.id !== this.dadosParaEditar?.id,
     );
   }
@@ -826,6 +830,7 @@ export class SolicitacaoComponent {
       aprovado: 'APROVADO',
       reprovado: 'REPROVADO',
       cancelado: 'CANCELADO',
+      ausente: 'AUSENTE',
     };
 
     return mapa[status] || status;

@@ -337,6 +337,7 @@ const grupoExames2 = [
 ];
 
 export const listaStatusFiltro = [
+  { value: 'ausente', label: 'AUSENTE' },
   { value: 'TODOS', label: 'TODOS' },
   { value: 'solicitado', label: 'SOLICITADO' },
   { value: 'agendado', label: 'AGENDADO' },

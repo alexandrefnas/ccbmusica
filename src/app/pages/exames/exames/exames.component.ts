@@ -1,3 +1,4 @@
+import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnInit, ViewChild } from '@angular/core';
 import {
@@ -64,6 +65,7 @@ type ExameTabela = Exames & {
   tipoExameLabel?: string;
   categoriaExameLabel?: string;
   statusLabel?: string;
+  statusEfetivo?: string;
   etapaAtualLabel?: string;
 
   dataSolicitacao?: string;
@@ -875,6 +877,7 @@ export class ExamesComponent implements OnInit {
             exame.etapaAtual,
           );
 
+          const statusEfetivo = exameEstaAusente(exame, grupos.find(g => g.id === exame.idGrupoExame)) ? 'ausente' : exame.status;
           return {
             ...exame,
 
@@ -911,7 +914,8 @@ export class ExamesComponent implements OnInit {
               exame.categoriaExame || '',
             ),
 
-            statusLabel: this.formatarStatus(exame.status),
+            statusEfetivo,
+            statusLabel: this.formatarStatus(statusEfetivo),
 
             etapaAtualLabel:
               exame.status === 'aprovado'
@@ -1250,7 +1254,7 @@ export class ExamesComponent implements OnInit {
     // Filtro por status
     if (this.statusFiltro !== 'TODOS') {
       dadosFiltrados = dadosFiltrados.filter(
-        (item) => item.status === this.statusFiltro,
+        (item) => item.statusEfetivo === this.statusFiltro,
       );
     }
 
@@ -1347,6 +1351,7 @@ export class ExamesComponent implements OnInit {
       aprovado: 'APROVADO',
       reprovado: 'REPROVADO',
       cancelado: 'CANCELADO',
+      ausente: 'AUSENTE',
     };
 
     return mapa[status] || status;
