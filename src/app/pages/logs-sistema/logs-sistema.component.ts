@@ -2,8 +2,6 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FirestoreService, LogSistema } from '../../services/firestore.service';
 import { TableComponent } from '../../component/table/table.component';
-import { AuthService } from '../../services/auth.service';
-import { combineLatest } from 'rxjs';
 import { DataComponent } from '../../component/inputs/data/data.component';
 import { TextComponent } from '../../component/inputs/text/text.component';
 
@@ -17,7 +15,6 @@ import { TextComponent } from '../../component/inputs/text/text.component';
 export class LogsSistemaComponent implements OnInit {
   constructor(
     private firestoreService: FirestoreService,
-    private authService: AuthService,
   ) {}
 
   logs: any[] = [];
@@ -171,43 +168,20 @@ export class LogsSistemaComponent implements OnInit {
 
   carregarLogs() {
     this.carregando = true;
-
-    combineLatest([
-      this.firestoreService.getLogs(),
-      this.firestoreService.getAcessos(),
-    ]).subscribe({
-      next: ([logs, usuarios]) => {
-        if (!this.authService.temPermissao('logs', 'read')) {
-          this.logs = [];
-          this.logsFiltrados = [];
-          this.carregando = false;
-          return;
-        }
-
-        const usuariosPermitidos = usuarios.filter((u: any) =>
-          this.authService.temAcessoAoRegistro(u),
-        );
-
-        const idsUsuariosPermitidos = usuariosPermitidos.map((u: any) => u.uid);
-
-        const logsPermitidos = logs.filter((log) =>
-          idsUsuariosPermitidos.includes(log.usuarioUid),
-        );
-
-        this.logs = logsPermitidos.map((log) => ({
+    this.firestoreService.getLogs().subscribe({
+      next: (logs) => {
+        this.logs = logs.map(log => ({
           ...log,
           dataHoraFormatada: this.formatarTimestamp(log.dataHora),
           acaoFormatada: this.formatarAcao(log.acao),
           colecao: (log.colecao || '').toUpperCase(),
         }));
-
-        // this.logsFiltrados = [...this.logs];
-        // this.paginaAtual = 1;
-        // this.carregando = false;
         this.aplicarFiltros();
         this.carregando = false;
       },
       error: (erro) => {
+        this.logs = [];
+        this.logsFiltrados = [];
         console.error('Erro ao carregar logs:', erro);
         this.carregando = false;
       },

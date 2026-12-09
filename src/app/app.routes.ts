@@ -1,3 +1,4 @@
+import { contextoSetorGuard } from './guards/contexto-setor.guard';
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
 import { loginGuard } from './guards/login.guard';
@@ -46,7 +47,7 @@ export const routes: Routes = [
           import('./pages/configuracoes/criterios/criterios.component').then(
             (m) => m.CriteriosComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'criterios', tipo: 'read' },
       },
       {
@@ -64,7 +65,7 @@ export const routes: Routes = [
           import('./pages/configuracoes/usuarios/usuarios.component').then(
             (m) => m.UsuariosComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'usuarios', tipo: 'read' },
       },
       {
@@ -73,7 +74,7 @@ export const routes: Routes = [
           import('./pages/cadastros/alunos/alunos.component').then(
             (m) => m.AlunosComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'candidatos', tipo: 'read' },
       },
       {
@@ -82,7 +83,7 @@ export const routes: Routes = [
           import('./pages/cadastros/semestres/semestres.component').then(
             (m) => m.SemestresComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'grupoExames', tipo: 'read' },
       },
       {
@@ -91,7 +92,7 @@ export const routes: Routes = [
           import('./pages/exames/exames/exames.component').then(
             (m) => m.ExamesComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'exames', tipo: 'read' },
       },
       {
@@ -100,7 +101,7 @@ export const routes: Routes = [
           import('./pages/exames/solicitacao/solicitacao.component').then(
             (m) => m.SolicitacaoComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'solicitacoes', tipo: 'read' },
       },
       {
@@ -109,7 +110,7 @@ export const routes: Routes = [
           import('./pages/relatorios/relatorio-grupo-exame/relatorio-grupo-exame.component').then(
             (m) => m.RelatorioGrupoExameComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'exames', tipo: 'read' },
       },
       {
@@ -118,7 +119,7 @@ export const routes: Routes = [
           import('./pages/relatorios/relatorio-notas-grupo-exame/relatorio-notas-grupo-exame.component').then(
             (m) => m.RelatorioNotasGrupoExameComponent,
           ),
-        canActivate: [PermissaoGuard],
+        canActivate: [PermissaoGuard, contextoSetorGuard],
         data: { tabela: 'exames', tipo: 'read' },
       },
       {
@@ -147,6 +148,11 @@ export const routes: Routes = [
           import('./pages/sem-permissao/sem-permissao.component').then(
             (m) => m.SemPermissaoComponent,
           ),
+      },
+      {
+        path: 'selecionar-setor',
+        loadComponent: () => import('./pages/selecao-setor.component').then(m => m.SelecaoSetorComponent),
+        canActivate: [AuthGuard],
       },
       { path: '**', redirectTo: 'login' },
     ],

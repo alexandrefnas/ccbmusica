@@ -1,3 +1,8 @@
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 16px">
+  <strong>{{ tituloContexto }}</strong>
+  <button type="button" class="buttons-stile" *ngIf="podeSelecionar && !setorAtivo" (click)="selecionarSetor()">Entrar em setor</button>
+  <button type="button" class="buttons-stile" *ngIf="podeSelecionar && setorAtivo" (click)="sairSetor()">Sair do setor</button>
+</div>
 <main class="dashboard">
   <header><div><small>CCB MÚSICA / AVALIAÇÕES</small><h2>Painel de Controle</h2><p>Acompanhamento do desempenho musical</p></div></header>
   <p *ngIf="carregando">Carregando indicadores...</p>

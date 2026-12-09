@@ -1,0 +1,15 @@
+{
+    "emulators":  {
+                      "firestore":  {
+                                        "host":  "127.0.0.1",
+                                        "port":  8080
+                                    },
+                      "ui":  {
+                                 "port":  4000,
+                                 "enabled":  true
+                             }
+                  },
+    "firestore":  {
+                      "rules":  "firestore.multissetores.rules"
+                  }
+}

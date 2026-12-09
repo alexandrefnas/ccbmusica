@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, Injector } from '@angular/core';
 import {
   Auth,
   authState,
@@ -11,6 +11,8 @@ import {
 import {
   collection,
   collectionData,
+  query,
+  where,
   doc,
   docData,
   Firestore,
@@ -31,6 +33,7 @@ import {
 } from 'firebase/auth';
 import {
   BehaviorSubject,
+  combineLatest,
   filter,
   firstValueFrom,
   map,
@@ -42,6 +45,9 @@ import {
 } from 'rxjs';
 import { firebaseConfig } from '../../firebase.config';
 // import { Functions, httpsCallable } from '@angular/fire/functions';
+
+import { ContextoSetorService } from './contexto-setor.service';
+import { GestaoGlobalService } from './gestao-global.service';
 
 export interface PermissoesCRUD {
   read: boolean;
@@ -69,6 +75,7 @@ export interface Usuarios {
   email: string;
   perfil: string;
   idSetor?: string;
+  idSetores?: string[];
   idComum?: string;
   acessos?: Acessos;
 }
@@ -78,6 +85,8 @@ export interface Usuarios {
 })
 export class AuthService {
   private auth = inject(Auth);
+  private injector = inject(Injector);
+  private gestao = inject(GestaoGlobalService);
   private firestore = inject(Firestore);
   private router = inject(Router);
 
@@ -98,6 +107,7 @@ export class AuthService {
       switchMap((userAuth) => {
         if (!userAuth) {
           this.authUserSnapshot = null;
+          this.usuarioLogado$.next(null);
           this.authInicializado$.next(true);
           return of(null);
         }
@@ -194,11 +204,28 @@ export class AuthService {
     return usuario.acessos?.[tabela]?.[tipo] === true;
   }
 
-  getUsuario() {
-    const dadosCollection = collection(this.firestore, 'usuarios');
-    return collectionData(dadosCollection, {
-      idField: 'uid',
-    }) as Observable<Usuarios[]>;
+  getUsuario(): Observable<Usuarios[]> {
+    const contexto = this.injector.get(ContextoSetorService);
+    return combineLatest([this.currentUserData$, this.gestao.acesso$, contexto.setorAtivo$]).pipe(
+      switchMap(([dados, acesso, setor]) => {
+        const usuario = dados as Usuarios | null;
+        if (!usuario) return of([] as Usuarios[]);
+        const ref = collection(this.firestore, 'usuarios');
+        if (acesso.global) return collectionData(ref, { idField: 'uid' }) as Observable<Usuarios[]>;
+        if (!setor || !contexto.podeEntrar(setor)) return of([] as Usuarios[]);
+        const perfis = ['instrutor', 'encarregado', 'secretario', 'regional'];
+        const gestor = usuario.perfil === 'gestor';
+        if (!gestor && !usuario.acessos?.usuarios?.read) return of([] as Usuarios[]);
+        const permitidos = gestor ? perfis : perfis.slice(0, perfis.indexOf(usuario.perfil) + 1);
+        const local = ['instrutor', 'encarregado'].includes(usuario.perfil);
+        if (!permitidos.length || (local && !usuario.idComum)) return of([] as Usuarios[]);
+        return combineLatest(permitidos.map(perfil => {
+          const filtros = [where('idSetor', '==', setor), where('perfil', '==', perfil)];
+          if (local) filtros.push(where('idComum', '==', usuario.idComum));
+          return collectionData(query(ref, ...filtros), { idField: 'uid' }) as Observable<Usuarios[]>;
+        })).pipe(map(listas => listas.flat()));
+      })
+    );
   }
 
   async updateUsuario(uid: string, dados: any) {
