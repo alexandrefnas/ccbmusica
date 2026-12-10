@@ -81,7 +81,7 @@ export class GestoresComponent {
     'instrutor',
   ];
   // Escritas liberadas somente na etapa de publicacao coordenada das regras.
-  readonly escritaLiberada = false;
+  readonly escritaLiberada = true;
   restaurarGestor = false;
   get perfilAnterior(): string {
     return (this.selecionado as (Usuarios & { perfilAnteriorGestor?: string }) | null)?.perfilAnteriorGestor ?? '';
