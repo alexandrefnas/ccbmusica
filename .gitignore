@@ -70,3 +70,6 @@ Thumbs.db
 dist-demo-5e2e
 testes
 .angular
+
+/firebase-debug.log
+/firestore-debug.log
