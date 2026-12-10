@@ -76,6 +76,7 @@ export interface Usuarios {
   perfil: string;
   idSetor?: string;
   idSetores?: string[];
+  igrejasPorSetor?: Record<string, string>;
   idComum?: string;
   acessos?: Acessos;
 }
@@ -201,7 +202,13 @@ export class AuthService {
 
     if (!usuario) return false;
 
-    if (this.globalAutorizado || usuario.perfil === 'gestor') return true;
+    if (this.globalAutorizado) return true;
+    if (tabela === 'setores' || tabela === 'igrejas') {
+      if (tipo === 'read') return usuario.perfil === 'gestor' || usuario.acessos?.[tabela]?.read === true;
+      return usuario.perfil === 'gestor' && tipo !== 'delete';
+    }
+    if (tabela === 'instrumentos' && tipo !== 'read') return false;
+    if (usuario.perfil === 'gestor') return true;
 
     return usuario.acessos?.[tabela]?.[tipo] === true;
   }
@@ -220,10 +227,10 @@ export class AuthService {
         if (!gestor && !usuario.acessos?.usuarios?.read) return of([] as Usuarios[]);
         const permitidos = gestor ? perfis : perfis.slice(0, perfis.indexOf(usuario.perfil) + 1);
         const local = ['instrutor', 'encarregado'].includes(usuario.perfil);
-        if (!permitidos.length || (local && !usuario.idComum)) return of([] as Usuarios[]);
+        if (!permitidos.length || (local && !contexto.idComum)) return of([] as Usuarios[]);
         return combineLatest(permitidos.map(perfil => {
           const filtros = [where('idSetor', '==', setor), where('perfil', '==', perfil)];
-          if (local) filtros.push(where('idComum', '==', usuario.idComum));
+          if (local) filtros.push(where('idComum', '==', contexto.idComum));
           return collectionData(query(ref, ...filtros), { idField: 'uid' }) as Observable<Usuarios[]>;
         })).pipe(map(listas => listas.flat()));
       })
@@ -324,12 +331,12 @@ export class AuthService {
 
     // Regional e Secretário veem o setor inteiro
     if (usuario.perfil === 'regional' || usuario.perfil === 'secretario') {
-      return registro.idSetor === usuario.idSetor;
+      return !!contexto.idSetor && contexto.podeEntrar(contexto.idSetor) && registro.idSetor === contexto.idSetor;
     }
 
     // Encarregado e Instrutor veem somente a comum
     if (usuario.perfil === 'encarregado' || usuario.perfil === 'instrutor') {
-      return registro.idComum === usuario.idComum;
+      return !!contexto.idSetor && contexto.podeEntrar(contexto.idSetor) && registro.idSetor === contexto.idSetor && registro.idComum === contexto.idComum;
     }
 
     return false;

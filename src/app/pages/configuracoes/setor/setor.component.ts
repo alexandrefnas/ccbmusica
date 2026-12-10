@@ -16,10 +16,15 @@ import { FirestoreService, Setor } from '../../../services/firestore.service';
 import { TableComponent } from '../../../component/table/table.component';
 import { upper } from '../../../services/select.service';
 import { AlertService } from '../../../services/alert.service';
+import { AuthService } from '../../../services/auth.service';
+import { CommonModule } from '@angular/common';
+import { DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'tcx-setor',
   imports: [
+    CommonModule,
     FormsModule,
     ReactiveFormsModule,
     ButtonComponent,
@@ -32,6 +37,11 @@ import { AlertService } from '../../../services/alert.service';
   styleUrl: './setor.component.css',
 })
 export class SetorComponent implements OnInit {
+  private destroyRef = inject(DestroyRef);
+  get liberaCriar(): boolean { return this.auth.temPermissao('setores', 'create'); }
+  get liberaEditar(): boolean { return this.auth.temPermissao('setores', 'update'); }
+  get liberaDeletar(): boolean { return this.auth.temPermissao('setores', 'delete'); }
+  get liberaAcoes(): boolean { return this.liberaEditar || this.liberaDeletar; }
   title = 'TITULO';
   mostrarModal = false;
 
@@ -71,14 +81,14 @@ export class SetorComponent implements OnInit {
       label: '',
       descricao: 'Editar',
       classe: 'acao-editar bi bi-pencil',
-      visivel: (item: any) => true,
+      visivel: (item: any) => this.liberaEditar,
       callback: (item: any) => this.editar(item),
     },
     {
       label: '',
       descricao: 'Excluir',
       classe: 'acao-excluir bi bi-trash3',
-      visivel: (item: any) => true,
+      visivel: (item: any) => this.liberaDeletar,
       callback: (item: any) => this.excluir(item),
     },
   ];
@@ -93,13 +103,13 @@ export class SetorComponent implements OnInit {
     private firestoreService: FirestoreService,
     private snackBar: MatSnackBar,
     private alertService: AlertService,
+    private auth: AuthService,
   ) {
     this.dadosForms = this.fb.group({
       nomeSetor: ['', Validators.required],
       nomeCidade: ['', Validators.required],
       estado: ['MG', Validators.required],
     });
-    this.carregarDados();
   }
 
   ngOnInit(): void {
@@ -107,7 +117,7 @@ export class SetorComponent implements OnInit {
   }
 
   carregarDados(): void {
-    this.firestoreService.getSetor().subscribe((setores) => {
+    this.firestoreService.getSetor().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((setores) => {
       const setoresOrdenados = setores.sort((a, b) => {
         // UF
         const estadoA = (a.estado || '').toLowerCase();
@@ -150,11 +160,16 @@ export class SetorComponent implements OnInit {
   }
 
   buttonClick(): void {
+    if (!this.liberaCriar) return;
+    this.dadosParaEditar = null;
+    this.dadosForms.reset();
+    this.dadosForms.patchValue({ estado: 'MG' });
     this.title = 'Cadastro Setor';
     this.mostrarModal = true;
   }
 
   editar(select: Setor): void {
+    if (!this.liberaEditar) return;
     this.title = 'Editar Setor';
     this.mostrarModal = true;
     this.dadosParaEditar = { ...select };
@@ -168,6 +183,7 @@ export class SetorComponent implements OnInit {
   }
 
   async excluir(dados: Setor): Promise<void> {
+    if (!this.liberaDeletar) return;
     const mensagem =`Tems certeza que deseja excluir "${dados.nomeSetor}"?`;
     // if (!confirmacao) {
     //   return;
@@ -187,7 +203,6 @@ export class SetorComponent implements OnInit {
           );
         });
         // console.log('Cliente excluído:', dados);
-        this.carregarDados();
       } catch (error) {
         this.alertService.erro(`Erro ao excluir: "${dados.nomeSetor}" `);
       }
@@ -195,6 +210,7 @@ export class SetorComponent implements OnInit {
   }
 
   async onSalvar(): Promise<void> {
+    if (this.dadosParaEditar ? !this.liberaEditar : !this.liberaCriar) return;
     if (!this.dadosForms.valid) {
       this.dadosForms.markAllAsTouched();
       this.alertService.aviso(
@@ -243,7 +259,7 @@ export class SetorComponent implements OnInit {
             },
           );
           this.fecharModal();
-        });
+        }).catch(() => this.alertService.erro('Não foi possível salvar o cadastro.'));
     } else {
       // if (!confirmarAcao(mensagem)) return;
       if (!(await this.alertService.confirmar(mensagem))) return;
@@ -257,11 +273,12 @@ export class SetorComponent implements OnInit {
           },
         );
         this.fecharModal();
-      });
+      }).catch(() => this.alertService.erro('Não foi possível salvar o cadastro.'));
     }
   }
 
   fecharModal() {
+    this.dadosParaEditar = null;
     this.mostrarModal = false;
     this.dadosForms.reset();
   }

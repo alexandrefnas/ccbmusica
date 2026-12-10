@@ -203,6 +203,7 @@ export class IgrejasComponent implements OnInit {
   }
 
   async onSalvar(): Promise<void> {
+    if (this.dadosParaEditar ? !this.liberaEditar : !this.liberaCriar) return;
     if (!this.dadosForms.valid) {
       this.dadosForms.markAllAsTouched();
       this.alertService.aviso(
@@ -214,7 +215,7 @@ export class IgrejasComponent implements OnInit {
     // const baseData = this.dadosForms.value;
 
     const baseData = {
-      ...this.dadosForms.value,
+      ...this.dadosForms.getRawValue(),
       nomeCongregacao: upper(this.dadosForms.value.nomeCongregacao),
     };
 
@@ -251,7 +252,7 @@ export class IgrejasComponent implements OnInit {
             },
           );
           this.fecharModal();
-        });
+        }).catch(() => this.alertService.erro('Não foi possível salvar o cadastro.'));
     } else {
       // if (!confirmarAcao(mensagem)) return;
       if (!(await this.alertService.confirmar(mensagem))) return;
@@ -265,7 +266,7 @@ export class IgrejasComponent implements OnInit {
           },
         );
         this.fecharModal();
-      });
+      }).catch(() => this.alertService.erro('Não foi possível salvar o cadastro.'));
     }
   }
 
@@ -366,11 +367,16 @@ export class IgrejasComponent implements OnInit {
   }
 
   buttonClick(): void {
+    if (!this.liberaCriar) return;
+    this.dadosForms.get('idSetor')?.enable();
+    this.dadosParaEditar = null;
+    this.dadosForms.reset();
     this.title = 'Cadastro de Congregação';
     this.mostrarModal = true;
   }
 
   editar(select: Igrejas): void {
+    if (!this.liberaEditar) return;
     this.title = 'Editar Igreja';
     this.mostrarModal = true;
     this.dadosParaEditar = { ...select };
@@ -380,10 +386,12 @@ export class IgrejasComponent implements OnInit {
       idSetor: select.idSetor || '',
       localizacao: select.localizacao || '',
     });
+    if (!this.auth.globalAutorizado) this.dadosForms.get('idSetor')?.disable();
     // console.log(this.dadosParaEditar);
   }
 
   async excluir(dados: Igrejas): Promise<void> {
+    if (!this.liberaDeletar) return;
     const mensagem =`Tems certeza que deseja excluir "${dados.nomeCongregacao}"?`;
     // if (!confirmacao) {
     //   return;
@@ -412,6 +420,8 @@ export class IgrejasComponent implements OnInit {
   }
 
   fecharModal() {
+    this.dadosForms.get('idSetor')?.enable();
+    this.dadosParaEditar = null;
     this.mostrarModal = false;
     this.dadosForms.reset();
   }

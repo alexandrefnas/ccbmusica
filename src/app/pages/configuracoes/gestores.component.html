@@ -1,37 +1,152 @@
 <div class="container__tela">
-  <div id="tela__barra-menu"><div id="barra-titulo__container"><h2><i class="bi bi-shield-lock"></i> GESTORES</h2></div></div>
+  <div id="tela__barra-menu">
+    <div id="barra-titulo__container"><h2>GESTORES</h2></div>
+  </div>
   <section class="painel" *ngIf="dados$ | async as dados">
     <p class="descricao">Gerencie os vínculos dos usuários existentes.</p>
-    <p class="aviso"><i class="bi bi-info-circle"></i> Consulta: alterações bloqueadas até a publicação coordenada das regras.</p>
-    <p class="aviso" *ngIf="dados.erro">Autorizações globais indisponíveis. Não é possível confirmar todos os gestores globais.</p>
     <div class="filtros">
-      <label>Pesquisar<input [(ngModel)]="busca" placeholder="Nome ou e-mail"></label>
-      <label>Perfil<select [(ngModel)]="perfil"><option value="">Todos</option><option *ngFor="let p of perfis" [value]="p">{{p | titlecase}}</option></select></label>
-      <label>Setor<select [(ngModel)]="setor"><option value="">Todos</option><option *ngFor="let s of dados.setores" [value]="s.id">{{s.nomeSetor}}</option></select></label>
+      <label
+        >Pesquisar<input [(ngModel)]="busca" placeholder="Nome ou e-mail"
+      /></label>
+      <label
+        >Perfil<select [(ngModel)]="perfil">
+          <option value="">Todos</option>
+          <option *ngFor="let p of perfis" [value]="p">
+            {{ p | titlecase }}
+          </option>
+        </select></label
+      >
+      <label
+        >Setor<select [(ngModel)]="setor">
+          <option value="">Todos</option>
+          <optgroup
+            *ngFor="let g of agruparSetores(dados.setores)"
+            [label]="g.cidade"
+          >
+            <option *ngFor="let s of g.itens" [value]="s.id">
+              {{ s.nomeSetor }}
+            </option>
+          </optgroup>
+        </select></label
+      >
       <button type="button" (click)="limpar()">Limpar</button>
     </div>
-    <p *ngIf="mensagem" role="status">{{mensagem}}</p>
+
     <section class="editor" *ngIf="selecionado as u">
-      <strong>Vínculos de {{u.nome}}</strong>
-      <div class="vinculos"><label *ngFor="let s of dados.setores"><input type="checkbox" [checked]="vinculos.includes(s.id || '')" (change)="alternar(s.id || '', $any($event.target).checked)"> {{s.nomeSetor}}</label></div>
-      <button type="button" (click)="salvarVinculos()" [disabled]="!escritaLiberada || ocupado || !vinculos.length || dados.erro">Salvar vínculos</button>
-      <button type="button" (click)="selecionado = null">Fechar</button>
-    </section>
-    <label *ngIf="dados.acesso.principal && escritaLiberada && !dados.erro"><input type="checkbox" [(ngModel)]="manterAnterior"> Manter acesso global do titular anterior após transferência</label>
-    <div class="cabecalho"><span>Usuário</span><span>Perfil e setor</span><span>Gestão</span><span>Ações</span></div>
-    <ng-container *ngFor="let u of dados.usuarios">
-      <div class="usuario" *ngIf="corresponde(u)">
-        <div><strong>{{u.nome}}</strong><small>{{u.email}}</small></div>
-        <div>{{u.perfil | titlecase}}<ng-container *ngFor="let s of dados.setores"><small *ngIf="u.idSetores?.includes(s.id || '') || u.idSetor === s.id">{{s.nomeSetor}}</small></ng-container></div>
-        <div><span class="tipo" *ngIf="titular(u.uid, dados.acesso); else outros">Titular</span><ng-template #outros><span class="tipo" *ngIf="global(u.uid, dados.membros); else setorial">Gestor global</span><ng-template #setorial><span *ngIf="u.perfil === 'gestor'">Gestor setorial</span><small *ngIf="dados.erro">Global não verificado</small></ng-template></ng-template></div>
-        <div class="acoes-gestor" *ngIf="u.uid as uid">
-          <button type="button" (click)="editarVinculos(u)" [disabled]="titular(uid, dados.acesso) || global(uid, dados.membros)">Vínculos</button>
-          <ng-container *ngIf="dados.acesso.principal && !dados.erro && !titular(uid, dados.acesso)">
-            <button type="button" [disabled]="!escritaLiberada || ocupado" (click)="alterarGlobal(uid, !global(uid, dados.membros))">{{global(uid, dados.membros) ? 'Revogar global' : 'Autorizar global'}}</button>
-            <button type="button" *ngIf="global(uid, dados.membros)" [disabled]="!escritaLiberada || ocupado" (click)="transferir(uid)">Transferir titularidade</button>
-          </ng-container>
-        </div>
+      <strong>Vínculos de {{ u.nome }}</strong>
+      <div class="filtro-vinculo">
+        <label for="cidade-vinculo">Cidade</label
+        ><select id="cidade-vinculo" [(ngModel)]="cidadeVinculo">
+          <option value="">Selecione a cidade</option>
+          <option
+            *ngFor="let g of agruparSetores(dados.setores)"
+            [ngValue]="g.cidade"
+          >
+            {{ g.cidade }}
+          </option>
+        </select>
       </div>
-    </ng-container>
+      <ng-container *ngFor="let g of agruparSetores(dados.setores)"
+        ><div class="vinculos" *ngIf="g.cidade === cidadeVinculo">
+          <label *ngFor="let s of g.itens"
+            ><input
+              type="checkbox"
+              [checked]="vinculos.includes(s.id || '')"
+              (change)="alternar(s.id || '', $any($event.target).checked)"
+            />{{ s.nomeSetor }}</label
+          >
+        </div></ng-container
+      >
+      <ng-container *ngIf="perfilLocal">
+        <div class="filtro-vinculo" *ngFor="let id of vinculos">
+          <label [attr.for]="'igreja-'+id"><ng-container *ngFor="let setor of dados.setores"><span *ngIf="setor.id === id">{{setor.nomeSetor}} — Igreja</span></ng-container></label>
+          <select [id]="'igreja-'+id" [(ngModel)]="igrejasPorSetor[id]" [disabled]="ocupado">
+            <option value="">Selecione a igreja</option>
+            <option *ngFor="let igreja of igrejasDoSetor((igrejas$ | async) || [], id)" [ngValue]="igreja.id">{{igreja.nomeCongregacao}}</option>
+          </select>
+        </div>
+      </ng-container>
+      <button
+        type="button"
+        (click)="salvarVinculos()"
+        [disabled]="
+          !escritaLiberada ||
+          ocupado ||
+          !vinculos.length ||
+          !vinculosAlterados || !igrejasCompletas || dados.erro || global(u.uid, dados.membros)
+        "
+      >
+        Salvar vínculos
+      </button>
+            <button type="button" *ngIf="['regional','secretario','encarregado','instrutor'].includes(u.perfil) && !global(u.uid, dados.membros) && !dados.erro" [disabled]="!escritaLiberada || ocupado || vinculosAlterados || !!acaoGlobal" (click)="promoverGestor()">Promover a gestor</button>
+      <button type="button" [disabled]="ocupado" (click)="fecharVinculos()">Fechar</button>
+      <ng-container *ngIf="dados.acesso.principal && !dados.erro && escritaLiberada && !titular(u.uid, dados.acesso)">
+        <button type="button" [disabled]="ocupado || !!acaoGlobal" (click)="acaoGlobal = global(u.uid, dados.membros) ? 'revogar' : 'autorizar'">{{global(u.uid, dados.membros) ? 'Revogar global' : 'Autorizar global'}}</button>
+        <button type="button" *ngIf="global(u.uid, dados.membros)" [disabled]="ocupado || !!acaoGlobal" (click)="acaoGlobal = 'transferir'">Transferir titularidade</button>
+      </ng-container>
+      <form class="confirmacao-global" *ngIf="acaoGlobal" (ngSubmit)="confirmarAcaoGlobal()">
+        <strong>{{acaoGlobal === 'transferir' ? 'Transferir titularidade' : acaoGlobal === 'autorizar' ? 'Autorizar acesso global' : 'Revogar acesso global'}}</strong>
+        <label *ngIf="acaoGlobal === 'transferir'"><input type="checkbox" name="manterAnterior" [(ngModel)]="manterAnterior"> Manter acesso global do titular anterior</label>
+        <label for="senha-gestor">Confirme sua senha</label>
+        <div class="confirmacao-linha"><input id="senha-gestor" type="password" name="senhaConfirmacao" autocomplete="current-password" [(ngModel)]="senhaConfirmacao" [disabled]="ocupado" required><button type="submit" [disabled]="ocupado || !senhaConfirmacao">Confirmar</button><button type="button" [disabled]="ocupado" (click)="cancelarAcao()">Cancelar</button></div>
+        <small role="alert" *ngIf="erroAcao">{{erroAcao}}</small>
+      </form>
+    </section>
+
+    <div class="tabela-gestores">
+      <div class="cabecalho">
+        <span>Usuário</span><span>Perfil e setor</span><span>Gestão</span
+        ><span>Ações</span>
+      </div>
+      <div class="tabela-corpo">
+        <ng-container *ngFor="let u of dados.usuarios">
+          <div class="usuario" *ngIf="corresponde(u)">
+            <div>
+              <strong>{{ u.nome }}</strong
+              ><small>{{ u.email }}</small>
+            </div>
+            <div>
+              {{ u.perfil | titlecase
+              }}<ng-container *ngFor="let s of dados.setores"
+                ><small
+                  *ngIf="
+                    u.idSetores?.includes(s.id || '') || u.idSetor === s.id
+                  "
+                  >{{ s.nomeSetor }}</small
+                ></ng-container
+              >
+            </div>
+            <div>
+              <span
+                class="tipo"
+                *ngIf="titular(u.uid, dados.acesso); else outros"
+                >Titular</span
+              ><ng-template #outros
+                ><span
+                  class="tipo"
+                  *ngIf="global(u.uid, dados.membros); else setorial"
+                  >Gestor global</span
+                ><ng-template #setorial
+                  ><span *ngIf="u.perfil === 'gestor'">Gestor setorial</span
+                  ><small *ngIf="dados.erro"
+                    >Global não verificado</small
+                  ></ng-template
+                ></ng-template
+              >
+            </div>
+            <div class="acoes-gestor" *ngIf="u.uid as uid">
+              <button
+                type="button"
+                (click)="editarVinculos(u, dados.setores)"
+                [disabled]="titular(uid, dados.acesso) || ocupado"
+              >
+                Vínculos
+              </button>
+
+            </div>
+          </div>
+        </ng-container>
+      </div>
+    </div>
   </section>
 </div>

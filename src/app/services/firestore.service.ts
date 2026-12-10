@@ -7,6 +7,7 @@ import {
   collection,
   collectionData,
   writeBatch,
+  runTransaction,
   WriteBatch,
   docData,
   deleteDoc,
@@ -72,7 +73,6 @@ export interface LicaoAvaliada {
   pontuacaoFinal: number;
 }
 
-
 export type StatusExame =
   | 'solicitado'
   | 'agendado'
@@ -109,7 +109,7 @@ export interface EtapaExame {
   professorLancamento: string;
   observacaoLancamento: string;
 
-licoesAvaliadas?: LicaoAvaliada[];
+  licoesAvaliadas?: LicaoAvaliada[];
 
   // Dados da recuperação
   notaRecuperacao?: number | null;
@@ -187,20 +187,33 @@ export class FirestoreService {
 
   private setorObrigatorio(): string {
     const setor = this.contexto.idSetor;
-    if (!setor || !this.contexto.podeEntrar(setor)) throw new Error('Selecione um setor autorizado.');
+    if (!setor || !this.contexto.podeEntrar(setor))
+      throw new Error('Selecione um setor autorizado.');
     return setor;
   }
 
-  private listarPorSetor<T extends { idSetor?: string }>(colecao: string): Observable<T[]> {
-    return this.contexto.setorAtivo$.pipe(switchMap(setor => {
-      if (!setor || !this.contexto.podeEntrar(setor)) return of([] as T[]);
-      const ref = collection(this.firestore, colecao);
-      const local = ['candidatos', 'exames', 'logs'].includes(colecao) && this.contexto.restritoComum;
-      const comum = this.contexto.idComum;
-      if (local && !comum) return of([] as T[]);
-      const q = local ? query(ref, where('idSetor', '==', setor), where('idComum', '==', comum)) : query(ref, where('idSetor', '==', setor));
-      return collectionData(q, { idField: 'id' }) as Observable<T[]>;
-    }));
+  private listarPorSetor<T extends { idSetor?: string }>(
+    colecao: string,
+  ): Observable<T[]> {
+    return this.contexto.setorAtivo$.pipe(
+      switchMap((setor) => {
+        if (!setor || !this.contexto.podeEntrar(setor)) return of([] as T[]);
+        const ref = collection(this.firestore, colecao);
+        const local =
+          ['candidatos', 'exames', 'logs'].includes(colecao) &&
+          this.contexto.restritoComum;
+        const comum = this.contexto.idComum;
+        if (local && !comum) return of([] as T[]);
+        const q = local
+          ? query(
+              ref,
+              where('idSetor', '==', setor),
+              where('idComum', '==', comum),
+            )
+          : query(ref, where('idSetor', '==', setor));
+        return collectionData(q, { idField: 'id' }) as Observable<T[]>;
+      }),
+    );
   }
 
   private colecaoOperacional(colecao: string): boolean {
@@ -208,11 +221,12 @@ export class FirestoreService {
   }
 
   //// LOGS
-  private registrarLog(batch: WriteBatch, log: Omit<LogSistema, 'dataHora'>) {
+  private registrarLog(batch: { set: (ref: import('@angular/fire/firestore').DocumentReference, data: import('@angular/fire/firestore').DocumentData) => unknown }, log: Omit<LogSistema, 'dataHora'>) {
     const usuario = this.auth.currentUser;
     if (!usuario) throw new Error('Usuario nao autenticado.');
     const dados = { ...log.dadosAntes, ...log.dadosDepois };
-    const idSetor = log.colecao === 'setores' ? log.documentoId : (dados.idSetor ?? '');
+    const idSetor =
+      log.colecao === 'setores' ? log.documentoId : (dados.idSetor ?? '');
     const idComum = dados.idComum ?? '';
     batch.set(doc(collection(this.firestore, 'logs')), {
       ...log,
@@ -228,10 +242,18 @@ export class FirestoreService {
     const refCollection = collection(this.firestore, colecao);
     const docRef = doc(refCollection);
 
-    if (colecao === 'candidatos' && this.contexto.restritoComum && (!this.contexto.idComum || (dados as Partial<Candidatos>).idComum !== this.contexto.idComum)) throw new Error('Comum nao autorizada.');
+    if (
+      colecao === 'candidatos' &&
+      this.contexto.restritoComum &&
+      (!this.contexto.idComum ||
+        (dados as Partial<Candidatos>).idComum !== this.contexto.idComum)
+    )
+      throw new Error('Comum nao autorizada.');
     const dadosComId = {
       ...dados,
-      ...(this.colecaoOperacional(colecao) ? { idSetor: this.setorObrigatorio() } : {}),
+      ...(this.colecaoOperacional(colecao)
+        ? { idSetor: this.setorObrigatorio() }
+        : {}),
       id: docRef.id,
     };
 
@@ -254,16 +276,35 @@ export class FirestoreService {
     id: string,
     dados: Partial<T>,
   ) {
-    const setor = this.colecaoOperacional(colecao) ? this.setorObrigatorio() : null;
+    const setor = this.colecaoOperacional(colecao)
+      ? this.setorObrigatorio()
+      : null;
     const docRef = doc(this.firestore, colecao, id);
 
     const snapAntes = await getDoc(docRef);
     const dadosAntes = snapAntes.exists() ? snapAntes.data() : null;
-    if (setor && (dadosAntes?.['idSetor'] !== setor || this.setorObrigatorio() !== setor)) throw new Error('Registro fora do setor ativo.');
-    if (colecao === 'candidatos' && this.contexto.restritoComum && (!this.contexto.idComum || dadosAntes?.['idComum'] !== this.contexto.idComum)) throw new Error('Comum nao autorizada.');
-    if (setor && 'idSetor' in dados && dados.idSetor !== setor) throw new Error('Transferencia de setor nao permitida.');
+    if (
+      setor &&
+      (dadosAntes?.['idSetor'] !== setor || this.setorObrigatorio() !== setor)
+    )
+      throw new Error('Registro fora do setor ativo.');
+    if (
+      colecao === 'candidatos' &&
+      this.contexto.restritoComum &&
+      (!this.contexto.idComum ||
+        dadosAntes?.['idComum'] !== this.contexto.idComum)
+    )
+      throw new Error('Comum nao autorizada.');
+    if (setor && 'idSetor' in dados && dados.idSetor !== setor)
+      throw new Error('Transferencia de setor nao permitida.');
 
-    if (colecao === 'candidatos' && this.contexto.restritoComum && 'idComum' in dados && dados.idComum !== this.contexto.idComum) throw new Error('Transferencia de comum nao autorizada.');
+    if (
+      colecao === 'candidatos' &&
+      this.contexto.restritoComum &&
+      'idComum' in dados &&
+      dados.idComum !== this.contexto.idComum
+    )
+      throw new Error('Transferencia de comum nao autorizada.');
     const batch = writeBatch(this.firestore);
     batch.update(docRef, dados as any);
 
@@ -278,13 +319,25 @@ export class FirestoreService {
   }
 
   private async excluirComLog(colecao: string, id: string) {
-    const setor = this.colecaoOperacional(colecao) ? this.setorObrigatorio() : null;
+    const setor = this.colecaoOperacional(colecao)
+      ? this.setorObrigatorio()
+      : null;
     const docRef = doc(this.firestore, colecao, id);
 
     const snapAntes = await getDoc(docRef);
     const dadosAntes = snapAntes.exists() ? snapAntes.data() : null;
-    if (setor && (dadosAntes?.['idSetor'] !== setor || this.setorObrigatorio() !== setor)) throw new Error('Registro fora do setor ativo.');
-    if (colecao === 'candidatos' && this.contexto.restritoComum && (!this.contexto.idComum || dadosAntes?.['idComum'] !== this.contexto.idComum)) throw new Error('Comum nao autorizada.');
+    if (
+      setor &&
+      (dadosAntes?.['idSetor'] !== setor || this.setorObrigatorio() !== setor)
+    )
+      throw new Error('Registro fora do setor ativo.');
+    if (
+      colecao === 'candidatos' &&
+      this.contexto.restritoComum &&
+      (!this.contexto.idComum ||
+        dadosAntes?.['idComum'] !== this.contexto.idComum)
+    )
+      throw new Error('Comum nao autorizada.');
 
     const batch = writeBatch(this.firestore);
     batch.delete(docRef);
@@ -331,7 +384,11 @@ export class FirestoreService {
   }
 
   getSemestres(): Observable<GrupoExames[]> {
-    return this.listarPorSetor<GrupoExames>('grupoExames').pipe(map(lista => [...lista].sort((a, b) => b.grupoExame.localeCompare(a.grupoExame))));
+    return this.listarPorSetor<GrupoExames>('grupoExames').pipe(
+      map((lista) =>
+        [...lista].sort((a, b) => b.grupoExame.localeCompare(a.grupoExame)),
+      ),
+    );
   }
 
   updateSemestres(id: string, data: Partial<GrupoExames>) {
@@ -343,12 +400,15 @@ export class FirestoreService {
   }
   // FIM
 
+  // CRITÉRIOS
 
-// CRITÉRIOS
-
-getCriterios(idSetor?: string): Observable<Criterio[]> {
-  return this.listarPorSetor<Criterio>('criterios').pipe(map(lista => idSetor && idSetor !== this.contexto.idSetor ? [] : lista));
-}
+  getCriterios(idSetor?: string): Observable<Criterio[]> {
+    return this.listarPorSetor<Criterio>('criterios').pipe(
+      map((lista) =>
+        idSetor && idSetor !== this.contexto.idSetor ? [] : lista,
+      ),
+    );
+  }
 
   async getCriterioPorId(id: string): Promise<Criterio | null> {
     const snap = await getDoc(doc(this.firestore, 'criterios', id));
@@ -370,7 +430,7 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
     return this.excluirComLog('criterios', id);
   }
 
-// FIM CRITÉRIOS
+  // FIM CRITÉRIOS
 
   //// Exames
   // async addExame(dados: Exames) {
@@ -445,12 +505,21 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
 
   // EXAMES
 
-  private async vinculoDoAluno(idAluno: string): Promise<{ idSetor: string; idComum: string }> {
+  private async vinculoDoAluno(
+    idAluno: string,
+  ): Promise<{ idSetor: string; idComum: string }> {
     const aluno = await getDoc(doc(this.firestore, 'candidatos', idAluno));
     const idSetor = aluno.data()?.['idSetor'];
     const idComum = aluno.data()?.['idComum'];
-    if (typeof idSetor !== 'string' || !idSetor || typeof idComum !== 'string' || !idComum) throw new Error('Aluno sem setor ou comum valida.');
-    if (this.contexto.restritoComum && idComum !== this.contexto.idComum) throw new Error('Aluno fora da comum autorizada.');
+    if (
+      typeof idSetor !== 'string' ||
+      !idSetor ||
+      typeof idComum !== 'string' ||
+      !idComum
+    )
+      throw new Error('Aluno sem setor ou comum valida.');
+    if (this.contexto.restritoComum && idComum !== this.contexto.idComum)
+      throw new Error('Aluno fora da comum autorizada.');
     return { idSetor, idComum };
   }
 
@@ -460,14 +529,21 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
     if (!snap.exists()) throw new Error('Exame inexistente.');
     const exame = snap.data() as Exames;
     const vinculo = await this.vinculoDoAluno(exame.idAluno);
-    if (exame.idSetor !== setor || vinculo.idSetor !== setor || exame.idComum !== vinculo.idComum || this.setorObrigatorio() !== setor) throw new Error('Vinculo de exame inconsistente.');
+    if (
+      exame.idSetor !== setor ||
+      vinculo.idSetor !== setor ||
+      exame.idComum !== vinculo.idComum ||
+      this.setorObrigatorio() !== setor
+    )
+      throw new Error('Vinculo de exame inconsistente.');
     return { exame, setor };
   }
 
   async addExame(dados: Exames) {
     const setor = this.setorObrigatorio();
     const vinculo = await this.vinculoDoAluno(dados.idAluno);
-    if (vinculo.idSetor !== setor || this.setorObrigatorio() !== setor) throw new Error('Aluno fora do setor ativo.');
+    if (vinculo.idSetor !== setor || this.setorObrigatorio() !== setor)
+      throw new Error('Aluno fora do setor ativo.');
     return this.criarComLog<Exames>('exames', { ...dados, ...vinculo });
   }
 
@@ -478,8 +554,10 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
   async updateExame(id: string, dados: Partial<Exames>) {
     const { exame, setor } = await this.validarExame(id);
     const vinculo = await this.vinculoDoAluno(dados.idAluno ?? exame.idAluno);
-    if (vinculo.idSetor !== setor || this.setorObrigatorio() !== setor) throw new Error('Aluno fora do setor ativo.');
-    if (dados.idSetor !== undefined && dados.idSetor !== setor) throw new Error('Transferencia de setor nao permitida.');
+    if (vinculo.idSetor !== setor || this.setorObrigatorio() !== setor)
+      throw new Error('Aluno fora do setor ativo.');
+    if (dados.idSetor !== undefined && dados.idSetor !== setor)
+      throw new Error('Transferencia de setor nao permitida.');
     return this.atualizarComLog<Exames>('exames', id, { ...dados, ...vinculo });
   }
 
@@ -529,9 +607,13 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
 
   getIgrejas(): Observable<Igrejas[]> {
     return combineLatest([this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
-      switchMap(([acesso, setor]) => acesso.global && !setor
-        ? collectionData(collection(this.firestore, 'igrejas'), { idField: 'id' }) as Observable<Igrejas[]>
-        : this.listarPorSetor<Igrejas>('igrejas'))
+      switchMap(([acesso, setor]) =>
+        acesso.global && !setor
+          ? (collectionData(collection(this.firestore, 'igrejas'), {
+              idField: 'id',
+            }) as Observable<Igrejas[]>)
+          : this.listarPorSetor<Igrejas>('igrejas'),
+      ),
     );
   }
 
@@ -580,19 +662,54 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
   // SETORES
 
   async addSetor(dados: Setor) {
-    return this.criarComLog<Setor>('setores', dados);
+    if (this.authService.globalAutorizado)
+      return this.criarComLog<Setor>('setores', dados);
+    const uid = this.auth.currentUser?.uid;
+    if (!uid || this.authService.usuario?.perfil !== 'gestor')
+      throw new Error('Cadastro de setor não autorizado.');
+    const ref = doc(collection(this.firestore, 'setores'));
+    const usuario = doc(this.firestore, 'usuarios', uid);
+    await runTransaction(this.firestore, async tx => {
+      const snap = await tx.get(usuario);
+      const u = snap.data();
+      if (!u || u['perfil'] !== 'gestor' || u['desativado'] === true)
+        throw new Error('Gestor não autorizado.');
+      const ids: string[] = u['idSetores'] || [];
+      if (!ids.length) throw new Error('Gestor sem vínculos válidos.');
+      const registro = { ...dados, id: ref.id };
+      tx.set(ref, registro);
+      tx.update(usuario, { idSetores: [...ids, ref.id] });
+      this.registrarLog(tx, { colecao: 'setores', documentoId: ref.id,
+        acao: 'cadastro', dadosDepois: registro });
+    });
+    return ref;
   }
 
   getSetor(): Observable<Setor[]> {
-    return combineLatest([this.authService.getUsuarioAtualObservable(), this.gestao.acesso$]).pipe(
+    return combineLatest([
+      this.authService.getUsuarioAtualObservable(),
+      this.gestao.acesso$,
+    ]).pipe(
       switchMap(([usuario, acesso]) => {
         if (!usuario) return of([] as Setor[]);
-        if (acesso.global) return collectionData(collection(this.firestore, 'setores'), { idField: 'id' }) as Observable<Setor[]>;
-        const ids: string[] = usuario.perfil === 'gestor' ? (usuario.idSetores ?? []) : (usuario.idSetor ? [usuario.idSetor] : []);
-        return ids.length ? combineLatest([...new Set(ids)].map(id =>
-          docData(doc(this.firestore, 'setores', id as string), { idField: 'id' }) as Observable<Setor | undefined>
-        )).pipe(map(lista => lista.filter((item): item is Setor => !!item))) : of([] as Setor[]);
-      })
+        if (acesso.global)
+          return collectionData(collection(this.firestore, 'setores'), {
+            idField: 'id',
+          }) as Observable<Setor[]>;
+        const ids = this.contexto.setoresAutorizados;
+        return ids.length
+          ? combineLatest(
+              [...new Set(ids)].map(
+                (id) =>
+                  docData(doc(this.firestore, 'setores', id as string), {
+                    idField: 'id',
+                  }) as Observable<Setor | undefined>,
+              ),
+            ).pipe(
+              map((lista) => lista.filter((item): item is Setor => !!item)),
+            )
+          : of([] as Setor[]);
+      }),
     );
   }
 
@@ -708,7 +825,9 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
   // USUÁRIOS / ACESSOS
 
   getAcessos() {
-    return this.authService.getUsuario().pipe(map(usuarios => usuarios.map(u => ({ ...u, id: u.uid }))));
+    return this.authService
+      .getUsuario()
+      .pipe(map((usuarios) => usuarios.map((u) => ({ ...u, id: u.uid }))));
   }
 
   async updateAcessos(id: string, dados: Partial<any>) {
@@ -724,11 +843,19 @@ getCriterios(idSetor?: string): Observable<Criterio[]> {
 
   getLogs(): Observable<LogSistema[]> {
     return this.gestao.acesso$.pipe(
-      switchMap(acesso => acesso.global
-        ? collectionData(collection(this.firestore, 'logs'), { idField: 'id' }) as Observable<LogSistema[]>
-        : this.listarPorSetor<LogSistema>('logs')),
-      map(logs => [...logs].sort((a, b) =>
-        (b.dataHora?.toMillis?.() ?? 0) - (a.dataHora?.toMillis?.() ?? 0)))
+      switchMap((acesso) =>
+        acesso.global
+          ? (collectionData(collection(this.firestore, 'logs'), {
+              idField: 'id',
+            }) as Observable<LogSistema[]>)
+          : this.listarPorSetor<LogSistema>('logs'),
+      ),
+      map((logs) =>
+        [...logs].sort(
+          (a, b) =>
+            (b.dataHora?.toMillis?.() ?? 0) - (a.dataHora?.toMillis?.() ?? 0),
+        ),
+      ),
     );
   }
 }

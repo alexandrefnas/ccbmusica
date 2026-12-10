@@ -113,13 +113,13 @@ export class MenuComponent {
   readonly menu$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
     switchMap(([usuario, acesso, setor]) => {
       const ativo = !!setor && this.contexto.podeEntrar(setor);
-      const selecionar = acesso.global || usuario?.perfil === 'gestor';
+      const selecionar = acesso.global || usuario?.perfil === 'gestor' || this.contexto.setoresAutorizados.length > 1;
       const filtrar = (itens: typeof this.cadastros) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
       const grupos = [
         { titulo: 'Cadastros', itens: ativo ? filtrar(this.cadastros) : [] },
         { titulo: 'Avaliações', itens: ativo ? filtrar(this.avaliacoes) : [] },
         { titulo: 'Relatórios', itens: ativo ? filtrar(this.relatorios) : [] },
-        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs'].includes(p.tabela))) },
+        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores'))) },
         { titulo: 'Gestão', itens: acesso.global && !ativo ? [{ label: 'Gestores', rota: '/gestores', tabela: '', icon: 'bi bi-shield-lock' }] : [] },
         { titulo: 'Conta', itens: usuario ? this.outros : [] }
       ].filter(g => g.itens.length);

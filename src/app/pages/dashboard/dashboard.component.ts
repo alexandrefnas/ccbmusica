@@ -23,13 +23,14 @@ export class DashboardComponent implements OnInit {
   setorAtivo: string | null = null;
   selecionarSetor(): void { void this.router.navigate(['/selecionar-setor']); }
   sairSetor(): void { this.contexto.sair(); }
-  private consultar<T>(colecao: string, ids: string[], comum: string | null) {
+  private consultar<T>(colecao: string, ids: string[]) {
     if (!ids.length) return of([] as T[]);
     return combineLatest(ids.map(id => {
       const ref = collection(this.db, colecao);
-      const q = comum && ['candidatos', 'exames'].includes(colecao)
-        ? query(ref, where('idSetor', '==', id), where('idComum', '==', comum))
-        : query(ref, where('idSetor', '==', id));
+      const local = this.contexto.restritoComum && ['candidatos', 'exames'].includes(colecao);
+      const comum = this.contexto.igrejaDoSetor(id);
+      if (local && !comum) return of([] as T[]);
+      const q = local ? query(ref, where('idSetor', '==', id), where('idComum', '==', comum)) : query(ref, where('idSetor', '==', id));
       return collectionData(q, { idField: 'id' }) as unknown as import('rxjs').Observable<T[]>;
     })).pipe(map(listas => listas.flat()));
   }
@@ -57,19 +58,18 @@ export class DashboardComponent implements OnInit {
     combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$, this.firestore.getSetor()]).pipe(switchMap(([usuario, acesso, setor, setores]) => {
       this.erro = false;
       this.setorAtivo = setor;
-      this.podeSelecionar = !!usuario && (acesso.global || usuario.perfil === 'gestor');
+      this.podeSelecionar = !!usuario && (acesso.global || this.contexto.podeSelecionar);
       this.tituloContexto = setor ? (setores.find(s => s.id === setor)?.nomeSetor || 'Setor ativo') : acesso.global ? 'Gestao global' : 'Setores autorizados';
-      this.permitido = !!usuario && (this.podeSelecionar || this.auth.temPermissao('candidatos', 'read'));
+      this.permitido = !!usuario && (acesso.global || usuario.perfil === 'gestor' || this.auth.temPermissao('candidatos', 'read'));
       this.carregando = this.permitido;
       if (!this.permitido || !usuario) return of(null);
       const ids = [...new Set(setores.map(s => s.id).filter((id): id is string => !!id && this.contexto.podeEntrar(id) && (!setor || id === setor)))];
-      const comum = this.contexto.idComum;
-      if ((!setor && !this.podeSelecionar) || (this.contexto.restritoComum && !comum)) return of(null);
+      if (!setor && !this.podeSelecionar) return of(null);
       return combineLatest([
-        this.consultar<Exames>('exames', ids, comum),
-        this.consultar<Candidatos>('candidatos', ids, comum),
-        this.consultar<Igrejas>('igrejas', ids, comum),
-        this.consultar<GrupoExames>('grupoExames', ids, comum)
+        this.consultar<Exames>('exames', ids),
+        this.consultar<Candidatos>('candidatos', ids),
+        this.consultar<Igrejas>('igrejas', ids),
+        this.consultar<GrupoExames>('grupoExames', ids)
       ]).pipe(catchError(() => { this.erro = true; return of(null); }));
     }), takeUntilDestroyed(this.destroyRef)).subscribe({next: dados => {
       this.carregando = false;

@@ -59,7 +59,7 @@ export class GestaoGlobalService {
     });
   }
 
-  async definirSetores(uid: string, ids: string[]): Promise<void> {
+  async definirSetores(uid: string, ids: string[], igrejas: Record<string, string> = {}): Promise<void> {
     const setores = [...new Set(ids.filter(Boolean))];
     if (!setores.length) throw new Error('Selecione pelo menos um setor.');
     await runTransaction(this.db, async tx => {
@@ -69,8 +69,41 @@ export class GestaoGlobalService {
       const alvo = await tx.get(this.membro(uid));
       const usuario = await tx.get(doc(this.db, 'usuarios', uid));
       const documentos = await Promise.all(setores.map(id => tx.get(doc(this.db, 'setores', id))));
-      if (gestor.data()?.['ativo'] !== true || alvo.exists() || !usuario.exists() || documentos.some(s => !s.exists())) throw new Error('Vínculo não autorizado ou setor inexistente.');
-      tx.update(usuario.ref, { perfil: 'gestor', idSetores: setores, idSetor: '', idComum: '' });
+      if (gestor.data()?.['ativo'] !== true || alvo.data()?.['ativo'] === true || !usuario.exists() || documentos.some(s => !s.exists())) throw new Error('Vínculo não autorizado ou setor inexistente.');
+      const dados = usuario.data()!;
+      const perfil = dados['perfil'];
+      if (!['gestor', 'regional', 'secretario', 'encarregado', 'instrutor'].includes(perfil)) throw new Error('Perfil não autorizado para vínculos setoriais.');
+      const local = ['encarregado', 'instrutor'].includes(perfil);
+      const principal = dados['idSetor'] || '';
+      const idSetor = setores.includes(principal) ? principal : setores[0];
+      const mapa: Record<string, string> = {};
+      if (local) {
+        for (const setor of setores) {
+          const igreja = igrejas[setor];
+          if (!igreja) throw new Error('Selecione uma igreja para cada setor.');
+          const registro = await tx.get(doc(this.db, 'igrejas', igreja));
+          if (!registro.exists() || registro.data()['idSetor'] !== setor) throw new Error('Igreja incompatível com o setor.');
+          mapa[setor] = igreja;
+        }
+      }
+      tx.update(usuario.ref, { idSetores: setores, idSetor, igrejasPorSetor: mapa, idComum: local ? mapa[idSetor] : '' });
+    });
+  }
+
+  async promoverGestor(uid: string): Promise<void> {
+    await runTransaction(this.db, async tx => {
+      const atual = this.auth.currentUser?.uid;
+      if (!atual || atual === uid) throw new Error('Operação não autorizada.');
+      const gestor = await tx.get(this.membro(atual));
+      const alvo = await tx.get(this.membro(uid));
+      const usuario = await tx.get(doc(this.db, 'usuarios', uid));
+      const dados = usuario.data();
+      if (gestor.data()?.['ativo'] !== true || alvo.data()?.['ativo'] === true || !dados || dados['desativado'] === true || !['regional','secretario','encarregado','instrutor'].includes(dados['perfil'])) throw new Error('Promoção não autorizada.');
+      const ids: string[] = [...new Set<string>(dados['idSetores']?.length ? dados['idSetores'] : dados['idSetor'] ? [dados['idSetor']] : [])];
+      if (!ids.length) throw new Error('Usuário sem setor autorizado.');
+      const setores = await Promise.all(ids.map(id => tx.get(doc(this.db, 'setores', id))));
+      if (setores.some(s => !s.exists())) throw new Error('Setor inexistente.');
+      tx.update(usuario.ref, { perfil: 'gestor', idSetores: ids, idSetor: ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0], idComum: '', igrejasPorSetor: {} });
     });
   }
 

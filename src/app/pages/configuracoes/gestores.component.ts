@@ -1,3 +1,5 @@
+import { Auth, EmailAuthProvider, reauthenticateWithCredential } from '@angular/fire/auth';
+import { AlertService } from '../../services/alert.service';
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -18,9 +20,56 @@ export class GestoresComponent {
   busca = '';
   selecionado: Usuarios | null = null;
   vinculos: string[] = [];
+  igrejasPorSetor: Record<string, string> = {};
+  get perfilLocal(): boolean { return ['instrutor', 'encarregado'].includes(this.selecionado?.perfil ?? ''); }
+  readonly igrejas$ = this.firestore.getIgrejas();
+  igrejasDoSetor(igrejas: import('../../services/firestore.service').Igrejas[], setor: string) {
+    return igrejas.filter(i => i.idSetor === setor).sort((a,b) => a.nomeCongregacao.localeCompare(b.nomeCongregacao, 'pt-BR'));
+  }
+  get igrejasCompletas(): boolean { return !this.perfilLocal || this.vinculos.every(id => !!this.igrejasPorSetor[id]); }
+  cidadeVinculo = '';
   ocupado = false;
   mensagem = '';
   manterAnterior = true;
+  private firebaseAuth = inject(Auth);
+  private alert = inject(AlertService);
+  acaoGlobal: 'autorizar' | 'revogar' | 'transferir' | null = null;
+  senhaConfirmacao = '';
+  erroAcao = '';
+
+  fecharVinculos(): void {
+    this.selecionado = null;
+    this.cancelarAcao();
+  }
+  cancelarAcao(): void {
+    this.acaoGlobal = null;
+    this.senhaConfirmacao = '';
+    this.erroAcao = '';
+    this.manterAnterior = true;
+  }
+  async confirmarAcaoGlobal(): Promise<void> {
+    const uid = this.selecionado?.uid;
+    const acao = this.acaoGlobal;
+    const atual = this.firebaseAuth.currentUser;
+    if (!uid || !acao || !atual?.email || !this.senhaConfirmacao || this.ocupado || !this.escritaLiberada) return;
+    this.ocupado = true;
+    this.erroAcao = '';
+    try {
+      await reauthenticateWithCredential(atual, EmailAuthProvider.credential(atual.email, this.senhaConfirmacao));
+      if (acao === 'transferir') await this.gestao.transferirTitularidade(uid, this.manterAnterior);
+      else await this.gestao.definirAcesso(uid, acao === 'autorizar');
+      this.fecharVinculos();
+      this.notificarSucesso();
+    } catch (e) {
+      this.alert.erro('Não foi possível concluir. Verifique a senha e as permissões.');
+    } finally {
+      this.senhaConfirmacao = '';
+      this.ocupado = false;
+    }
+  }
+  private notificarSucesso(): void {
+    this.alert.sucesso('Alteração concluída.');
+  }
   perfil = '';
   setor = '';
   readonly perfis = [
@@ -32,7 +81,15 @@ export class GestoresComponent {
     'instrutor',
   ];
   // Escritas liberadas somente na etapa de publicacao coordenada das regras.
-  readonly escritaLiberada = true;
+  readonly escritaLiberada = false;
+  async promoverGestor(): Promise<void> {
+    const uid = this.selecionado?.uid;
+    if (!uid || !this.escritaLiberada || this.ocupado || this.vinculosAlterados) return;
+    if (await this.alert.confirmar('Promover este usuário a gestor dos setores já autorizados? Esta ação amplia suas permissões administrativas.')) {
+      if (this.selecionado?.uid !== uid) return;
+      await this.executar(() => this.gestao.promoverGestor(uid));
+    }
+  }
   readonly dados$ = this.gestao.acesso$.pipe(
     switchMap((acesso) =>
       acesso.global
@@ -56,8 +113,13 @@ export class GestoresComponent {
         : of(null),
     ),
   );
-  editarVinculos(u: Usuarios): void {
+  editarVinculos(u: Usuarios, setores: { id?: string; nomeCidade?: string; estado?: string }[]): void {
+    this.cancelarAcao();
     this.selecionado = u;
+    this.igrejasPorSetor = { ...u.igrejasPorSetor };
+    if (u.idSetor && u.idComum && !this.igrejasPorSetor[u.idSetor]) this.igrejasPorSetor[u.idSetor] = u.idComum;
+    const atual = setores.find(s => s.id === u.idSetor) ?? setores.find(s => !!s.id && u.idSetores?.includes(s.id));
+    this.cidadeVinculo = atual ? this.cidadeSetor(atual) : '';
     this.vinculos = [
       ...(u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : []),
     ];
@@ -75,34 +137,25 @@ export class GestoresComponent {
     try {
       await acao();
       this.selecionado = null;
-      this.mensagem = 'Alteração concluída.';
+      this.notificarSucesso();
     } catch (e) {
-      this.mensagem = e instanceof Error ? e.message : 'Falha na alteração.';
+      this.alert.erro(e instanceof Error ? e.message : 'Falha na alteração.');
     } finally {
       this.ocupado = false;
     }
   }
-  salvarVinculos(): void {
+  get vinculosAlterados(): boolean {
+    const u = this.selecionado;
+    if (!u) return false;
+    const anteriores = new Set(u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : []);
+    return anteriores.size !== this.vinculos.length || this.vinculos.some(id => !anteriores.has(id) || (this.perfilLocal && this.igrejasPorSetor[id] !== (u.igrejasPorSetor?.[id] || (id === u.idSetor ? u.idComum : undefined))));
+  }
+  async salvarVinculos(): Promise<void> {
+    if (!this.escritaLiberada || !this.vinculosAlterados || !this.igrejasCompletas) return;
     const uid = this.selecionado?.uid;
     if (!uid || !this.vinculos.length || !this.escritaLiberada) return;
-    if (confirm('Confirmar perfil gestor e setores selecionados?'))
-      void this.executar(() => this.gestao.definirSetores(uid, this.vinculos));
-  }
-  alterarGlobal(uid: string, ativo: boolean): void {
-    if (
-      this.escritaLiberada &&
-      confirm(ativo ? 'Autorizar acesso global?' : 'Revogar acesso global?')
-    )
-      void this.executar(() => this.gestao.definirAcesso(uid, ativo));
-  }
-  transferir(uid: string): void {
-    if (
-      this.escritaLiberada &&
-      confirm('Transferir definitivamente a titularidade para este usuário?')
-    )
-      void this.executar(() =>
-        this.gestao.transferirTitularidade(uid, this.manterAnterior),
-      );
+    if (await this.alert.confirmar('Confirmar os setores selecionados, mantendo o perfil atual?'))
+      void this.executar(() => this.gestao.definirSetores(uid, this.vinculos, this.igrejasPorSetor));
   }
   corresponde(u: import('../../services/auth.service').Usuarios): boolean {
     const normalizar = (v: string) =>
@@ -119,6 +172,12 @@ export class GestoresComponent {
         u.idSetor === this.setor ||
         u.idSetores?.includes(this.setor) === true)
     );
+  }
+  cidadeSetor(s: { nomeCidade?: string; estado?: string }): string {
+    return [s.nomeCidade?.trim(), s.estado?.trim()].filter(Boolean).join(' - ') || 'Cidade não informada';
+  }
+  agruparSetores<T extends { nomeCidade?: string; estado?: string; nomeSetor: string }>(setores: T[]) {
+    return [...new Set(setores.map(s => this.cidadeSetor(s)))].sort((a,b) => a.localeCompare(b,'pt-BR')).map(cidade => ({ cidade, itens: setores.filter(s => this.cidadeSetor(s) === cidade).sort((a,b) => a.nomeSetor.localeCompare(b.nomeSetor,'pt-BR')) }));
   }
   limpar(): void {
     this.busca = '';
