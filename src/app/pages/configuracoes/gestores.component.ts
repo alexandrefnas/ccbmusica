@@ -82,9 +82,36 @@ export class GestoresComponent {
   ];
   // Escritas liberadas somente na etapa de publicacao coordenada das regras.
   readonly escritaLiberada = false;
+  restaurarGestor = false;
+  get perfilAnterior(): string {
+    return (this.selecionado as (Usuarios & { perfilAnteriorGestor?: string }) | null)?.perfilAnteriorGestor ?? '';
+  }
+  get restauracaoLocal(): boolean {
+    return this.restaurarGestor && ['instrutor','encarregado'].includes(this.perfilAnterior);
+  }
   async promoverGestor(): Promise<void> {
     const uid = this.selecionado?.uid;
     if (!uid || !this.escritaLiberada || this.ocupado || this.vinculosAlterados) return;
+    if (this.selecionado?.perfil === 'gestor') {
+      if (!['regional','secretario','encarregado','instrutor'].includes(this.perfilAnterior)) {
+        this.alert.aviso('Perfil anterior não registrado. Regularize o cadastro antes de remover a função.');
+        return;
+      }
+      if (!this.restaurarGestor && ['instrutor','encarregado'].includes(this.perfilAnterior)) {
+        const u = this.selecionado as Usuarios & { igrejasAnterioresGestor?: Record<string,string>; setorAnteriorGestor?: string; comumAnteriorGestor?: string };
+        this.igrejasPorSetor = { ...u.igrejasAnterioresGestor };
+        if (u.setorAnteriorGestor && u.comumAnteriorGestor && !this.igrejasPorSetor[u.setorAnteriorGestor]) this.igrejasPorSetor[u.setorAnteriorGestor] = u.comumAnteriorGestor;
+        this.restaurarGestor = true;
+        return;
+      }
+      if (this.restauracaoLocal && !this.vinculos.every(id => !!this.igrejasPorSetor[id])) return;
+      const igrejas = { ...this.igrejasPorSetor };
+      if (await this.alert.confirmar('Remover a função de gestor e restaurar o perfil anterior?')) {
+        if (this.selecionado?.uid !== uid) return;
+        await this.executar(() => this.gestao.removerGestor(uid, igrejas));
+      }
+      return;
+    }
     if (await this.alert.confirmar('Promover este usuário a gestor dos setores já autorizados? Esta ação amplia suas permissões administrativas.')) {
       if (this.selecionado?.uid !== uid) return;
       await this.executar(() => this.gestao.promoverGestor(uid));
@@ -115,6 +142,7 @@ export class GestoresComponent {
   );
   editarVinculos(u: Usuarios, setores: { id?: string; nomeCidade?: string; estado?: string }[]): void {
     this.cancelarAcao();
+    this.restaurarGestor = false;
     this.selecionado = u;
     this.igrejasPorSetor = { ...u.igrejasPorSetor };
     if (u.idSetor && u.idComum && !this.igrejasPorSetor[u.idSetor]) this.igrejasPorSetor[u.idSetor] = u.idComum;

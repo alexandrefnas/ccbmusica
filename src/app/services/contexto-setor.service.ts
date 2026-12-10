@@ -35,13 +35,9 @@ export class ContextoSetorService {
       ),
     ];
   }
-  get podeSelecionar(): boolean {
-    return (
-      this.global ||
-      this.usuario?.perfil === 'gestor' ||
-      this.setoresAutorizados.length > 1
-    );
-  }
+ get podeSelecionar(): boolean {
+  return this.global || this.setoresAutorizados.length > 1;
+}
   get restritoComum(): boolean {
     return (
       !this.global &&
@@ -81,8 +77,11 @@ export class ContextoSetorService {
       const operacional =
         !this.podeSelecionar && this.setoresAutorizados.length === 1;
       const candidato =
-        salvo ||
-        (operacional && !this.global ? this.setoresAutorizados[0] : null);
+  salvo && this.podeEntrar(salvo)
+    ? salvo
+    : operacional
+      ? this.setoresAutorizados[0]
+      : null;
       if (candidato && this.podeEntrar(candidato)) this.entrar(candidato);
       else this.sair();
     });

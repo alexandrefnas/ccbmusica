@@ -113,7 +113,7 @@ export class MenuComponent {
   readonly menu$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
     switchMap(([usuario, acesso, setor]) => {
       const ativo = !!setor && this.contexto.podeEntrar(setor);
-      const selecionar = acesso.global || usuario?.perfil === 'gestor' || this.contexto.setoresAutorizados.length > 1;
+      const selecionar = this.contexto.podeSelecionar;
       const filtrar = (itens: typeof this.cadastros) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
       const grupos = [
         { titulo: 'Cadastros', itens: ativo ? filtrar(this.cadastros) : [] },

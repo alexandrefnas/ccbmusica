@@ -20,7 +20,7 @@ service cloud.firestore {
       let ids = dados.get('idSetores', []);
       return s is string && s != '' && (global() || (operational() && (
       (perfil in ['gestor','regional','secretario'] && (ids.size() > 0 ? s in ids : s == dados.get('idSetor',''))) ||
-      (perfil in ['encarregado','instrutor'] && igrejaAutorizada(dados,s) != '')
+      (perfil in ['encarregado','instrutor'] && igrejaDoSetor(s, igrejaAutorizada(dados,s)))
       )));
     }
     function scope(d) { return sector(d.idSetor); }
@@ -76,22 +76,13 @@ service cloud.firestore {
     function igrejaDoSetor(setor, igreja) {
       return setor is string && igreja is string && igreja != '' && get(/databases/$(database)/documents/igrejas/$(igreja)).data.idSetor == setor;
     }
-    function igrejasValidas(ids, mapa) {
-      return ids.size() <= 6 &&
-      (ids.size() <= 0 || igrejaDoSetor(ids[0], mapa.get(ids[0],''))) &&
-      (ids.size() <= 1 || igrejaDoSetor(ids[1], mapa.get(ids[1],''))) &&
-      (ids.size() <= 2 || igrejaDoSetor(ids[2], mapa.get(ids[2],''))) &&
-      (ids.size() <= 3 || igrejaDoSetor(ids[3], mapa.get(ids[3],''))) &&
-      (ids.size() <= 4 || igrejaDoSetor(ids[4], mapa.get(ids[4],''))) &&
-      (ids.size() <= 5 || igrejaDoSetor(ids[5], mapa.get(ids[5],'')));
-    }
     function validLinks(d) {
       let ids = d.get('idSetores', []);
       let principal = d.get('idSetor','');
       return ids is list && ids.toSet().size() == ids.size() && !ids.hasAny(['',null]) && (
       d.perfil == 'gestor' ? (ids.size() > 0 && (principal == '' || principal in ids) && d.get('idComum','') == '') :
       d.perfil in ['regional','secretario'] ? (ids.size() == 0 || principal in ids) :
-      d.perfil in ['encarregado','instrutor'] ? (ids.size() == 0 ? d.get('igrejasPorSetor',{}).size() == 0 : (principal in ids && d.get('igrejasPorSetor',{}) is map && d.get('igrejasPorSetor',{}).keys().toSet() == ids.toSet() && igrejasValidas(ids,d.get('igrejasPorSetor',{})) && d.get('igrejasPorSetor',{}).get(principal,'') == d.get('idComum','') && d.get('idComum','') != '')) : ids.size() == 0);
+      d.perfil in ['encarregado','instrutor'] ? (ids.size() == 0 ? d.get('igrejasPorSetor',{}).size() == 0 : (principal in ids && d.get('igrejasPorSetor',{}) is map && d.get('igrejasPorSetor',{}).keys().toSet() == ids.toSet() && igrejaDoSetor(principal,d.get('idComum','')) && d.get('igrejasPorSetor',{}).get(principal,'') == d.get('idComum','') && d.get('idComum','') != '')) : ids.size() == 0);
     }
 
     function activeUserAfter(uid) {
@@ -110,14 +101,33 @@ service cloud.firestore {
       allow update: if principal() && request.resource.data.keys().hasOnly(['uidPrincipal']) && existsAfter(member(request.resource.data.uidPrincipal)) && getAfter(member(request.resource.data.uidPrincipal)).data.ativo == true && activeUserAfter(request.resource.data.uidPrincipal);
     }
 
+    function camposGestor() {
+      return ['perfilAnteriorGestor','igrejasAnterioresGestor','comumAnteriorGestor','setorAnteriorGestor'];
+    }
+    function transicaoGestor(a,b) {
+      let mudou = a.diff(b).affectedKeys().hasAny(camposGestor());
+      return (a.perfil != 'gestor' && b.perfil == 'gestor') ?
+        (global() && a.perfil in ['regional','secretario','encarregado','instrutor']
+          && b.perfilAnteriorGestor == a.perfil
+          && b.igrejasAnterioresGestor == a.get('igrejasPorSetor',{})
+          && b.comumAnteriorGestor == a.get('idComum','')
+          && b.setorAnteriorGestor == a.get('idSetor','')) :
+        (a.perfil == 'gestor' && b.perfil != 'gestor') ?
+        (global() && b.perfil in ['regional','secretario','encarregado','instrutor']
+          && b.perfil == a.get('perfilAnteriorGestor','')
+          && b.get('perfilAnteriorGestor','') == ''
+          && b.get('igrejasAnterioresGestor',{}) == {}
+          && b.get('comumAnteriorGestor','') == ''
+          && b.get('setorAnteriorGestor','') == '') : !mudou;
+    }
     match /usuarios/{uid} {
       allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && target(resource.data)));
       allow list: if global() || (perm('usuarios','read') && scope(resource.data)
         && resource.data.perfil in ['regional','secretario','encarregado','instrutor']
         && (manager() || level(resource.data.perfil) <= level(u().perfil))
         && (!local() || common(resource.data)));
-      allow create: if validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
-      allow update: if validLinks(request.resource.data) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || principal() ||
+      allow create: if !request.resource.data.keys().hasAny(camposGestor()) && request.resource.data.perfil != 'gestor' && validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
+      allow update: if transicaoGestor(resource.data, request.resource.data) && validLinks(request.resource.data) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || principal() ||
       (global() &&
       get(member(uid)).data.ativo == false &&
       request.resource.data.diff(resource.data).affectedKeys()

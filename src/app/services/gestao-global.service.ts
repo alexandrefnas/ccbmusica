@@ -103,7 +103,36 @@ export class GestaoGlobalService {
       if (!ids.length) throw new Error('Usuário sem setor autorizado.');
       const setores = await Promise.all(ids.map(id => tx.get(doc(this.db, 'setores', id))));
       if (setores.some(s => !s.exists())) throw new Error('Setor inexistente.');
-      tx.update(usuario.ref, { perfil: 'gestor', idSetores: ids, idSetor: ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0], idComum: '', igrejasPorSetor: {} });
+      tx.update(usuario.ref, { perfilAnteriorGestor: dados['perfil'], igrejasAnterioresGestor: dados['igrejasPorSetor'] ?? {}, comumAnteriorGestor: dados['idComum'] ?? '', setorAnteriorGestor: dados['idSetor'] ?? '', perfil: 'gestor', idSetores: ids, idSetor: ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0], idComum: '', igrejasPorSetor: {} });
+    });
+  }
+
+  async removerGestor(uid: string, igrejas: Record<string, string> = {}): Promise<void> {
+    await runTransaction(this.db, async tx => {
+      const atual = this.auth.currentUser?.uid;
+      if (!atual || atual === uid) throw new Error('Operação não autorizada.');
+      const gestor = await tx.get(this.membro(atual));
+      const alvo = await tx.get(this.membro(uid));
+      const usuario = await tx.get(doc(this.db, 'usuarios', uid));
+      const dados = usuario.data();
+      if (gestor.data()?.['ativo'] !== true || alvo.data()?.['ativo'] === true || !dados || dados['perfil'] !== 'gestor') throw new Error('Operação não autorizada.');
+      const perfil = dados['perfilAnteriorGestor'];
+      if (!['regional','secretario','encarregado','instrutor'].includes(perfil)) throw new Error('Perfil anterior não registrado.');
+      const ids: string[] = dados['idSetores'] ?? [];
+      if (!ids.length) throw new Error('Usuário sem setor autorizado.');
+      const idSetor = ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0];
+      const local = ['encarregado','instrutor'].includes(perfil);
+      const mapa: Record<string, string> = {};
+      if (local) {
+        for (const setor of ids) {
+          const igreja = igrejas[setor] || dados['igrejasAnterioresGestor']?.[setor] || (setor === dados['setorAnteriorGestor'] ? dados['comumAnteriorGestor'] : '');
+          if (!igreja) throw new Error('Selecione uma igreja para cada setor.');
+          const registro = await tx.get(doc(this.db, 'igrejas', igreja));
+          if (!registro.exists() || registro.data()['idSetor'] !== setor) throw new Error('Igreja incompatível com o setor.');
+          mapa[setor] = igreja;
+        }
+      }
+      tx.update(usuario.ref, { perfil, idSetor, idComum: local ? mapa[idSetor] : '', igrejasPorSetor: mapa, perfilAnteriorGestor: '', igrejasAnterioresGestor: {}, comumAnteriorGestor: '', setorAnteriorGestor: '' });
     });
   }
 

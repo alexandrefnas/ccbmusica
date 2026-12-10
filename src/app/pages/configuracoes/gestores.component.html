@@ -51,13 +51,13 @@
           <label *ngFor="let s of g.itens"
             ><input
               type="checkbox"
-              [checked]="vinculos.includes(s.id || '')"
+              [disabled]="ocupado || restaurarGestor" [checked]="vinculos.includes(s.id || '')"
               (change)="alternar(s.id || '', $any($event.target).checked)"
             />{{ s.nomeSetor }}</label
           >
         </div></ng-container
       >
-      <ng-container *ngIf="perfilLocal">
+      <ng-container *ngIf="perfilLocal || restauracaoLocal">
         <div class="filtro-vinculo" *ngFor="let id of vinculos">
           <label [attr.for]="'igreja-'+id"><ng-container *ngFor="let setor of dados.setores"><span *ngIf="setor.id === id">{{setor.nomeSetor}} — Igreja</span></ng-container></label>
           <select [id]="'igreja-'+id" [(ngModel)]="igrejasPorSetor[id]" [disabled]="ocupado">
@@ -73,12 +73,12 @@
           !escritaLiberada ||
           ocupado ||
           !vinculos.length ||
-          !vinculosAlterados || !igrejasCompletas || dados.erro || global(u.uid, dados.membros)
+          restaurarGestor || !vinculosAlterados || !igrejasCompletas || dados.erro || global(u.uid, dados.membros)
         "
       >
         Salvar vínculos
       </button>
-            <button type="button" *ngIf="['regional','secretario','encarregado','instrutor'].includes(u.perfil) && !global(u.uid, dados.membros) && !dados.erro" [disabled]="!escritaLiberada || ocupado || vinculosAlterados || !!acaoGlobal" (click)="promoverGestor()">Promover a gestor</button>
+            <button type="button" *ngIf="['gestor','regional','secretario','encarregado','instrutor'].includes(u.perfil) && !global(u.uid, dados.membros) && !dados.erro" [disabled]="!escritaLiberada || ocupado || vinculosAlterados || !!acaoGlobal" (click)="promoverGestor()">{{ u.perfil === 'gestor' ? 'Remover função de gestor' : 'Promover a gestor' }}</button>
       <button type="button" [disabled]="ocupado" (click)="fecharVinculos()">Fechar</button>
       <ng-container *ngIf="dados.acesso.principal && !dados.erro && escritaLiberada && !titular(u.uid, dados.acesso)">
         <button type="button" [disabled]="ocupado || !!acaoGlobal" (click)="acaoGlobal = global(u.uid, dados.membros) ? 'revogar' : 'autorizar'">{{global(u.uid, dados.membros) ? 'Revogar global' : 'Autorizar global'}}</button>
