@@ -1,3 +1,4 @@
+
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
@@ -19,6 +20,7 @@ service cloud.firestore {
  function student(d) { return get(/databases/$(database)/documents/candidatos/$(d.idAluno)).data; }
  function exam(d) { let a = student(d); return common(d) && a.idSetor == d.idSetor && a.idComum == d.idComum; }
  function level(p) { return p == 'regional' ? 4 : p == 'secretario' ? 3 : p == 'encarregado' ? 2 : p == 'instrutor' ? 1 : 0; }
+
  function target(d) {
   let usuario = u();
   let perfil = usuario.perfil;
@@ -35,27 +37,33 @@ service cloud.firestore {
           || (usuario.get('idComum', '') != ''
             && d.get('idComum', '') == usuario.idComum)))
     );
-}
+ }
+
  function protectedUser(uid) { return exists(member(uid)); }
+
  function validLinks(d) {
    let ids = d.get('idSetores', []);
    return ids is list && (d.perfil == 'gestor'
      ? (ids.size() > 0 && ids.toSet().size() == ids.size() && !ids.hasAny(['', null]) && d.get('idSetor','') == '' && d.get('idComum','') == '')
      : ids.size() == 0);
  }
+
  function activeUserAfter(uid) {
    return existsAfter(userPath(uid)) && getAfter(userPath(uid)).data.get('desativado',false) == false;
  }
+
  match /gestoresGlobais/{uid} {
  allow get: if signed() && (request.auth.uid == uid || global());
  allow list: if global();
  allow create, update: if principal() && request.resource.data.keys().hasOnly(['ativo']) && request.resource.data.ativo is bool && exists(userPath(uid)) && (!request.resource.data.ativo || activeUserAfter(uid)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.ativo == true);
  allow delete: if principal() && uid != getAfter(config()).data.uidPrincipal;
  }
+
  match /configuracoes/gestaoGlobal {
  allow get: if global();
  allow update: if principal() && request.resource.data.keys().hasOnly(['uidPrincipal']) && existsAfter(member(request.resource.data.uidPrincipal)) && getAfter(member(request.resource.data.uidPrincipal)).data.ativo == true && activeUserAfter(request.resource.data.uidPrincipal);
  }
+
  match /usuarios/{uid} {
  allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && target(resource.data)));
  allow list: if global() || (perm('usuarios','read') && scope(resource.data)
@@ -66,42 +74,141 @@ service cloud.firestore {
  allow update: if validLinks(request.resource.data) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || principal()) && (global() || (perm('usuarios','update') && target(resource.data) && target(request.resource.data) && stable() && request.resource.data.get('acessos',{}) == resource.data.get('acessos',{}) && request.resource.data.perfil == resource.data.perfil));
  allow delete: if global() && !protectedUser(uid);
  }
+
  match /candidatos/{id} {
  allow read: if perm('candidatos','read') && common(resource.data);
  allow create: if perm('candidatos','create') && common(request.resource.data);
  allow update: if perm('candidatos','update') && common(resource.data) && common(request.resource.data) && stable() && request.resource.data.idComum == resource.data.idComum;
  allow delete: if perm('candidatos','delete') && common(resource.data);
  }
+
  match /grupoExames/{id} {
  allow read: if scope(resource.data) && (perm('grupoExames','read') || perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read'));
  allow create: if perm('grupoExames','create') && scope(request.resource.data);
  allow update: if perm('grupoExames','update') && scope(resource.data) && stable();
  allow delete: if perm('grupoExames','delete') && scope(resource.data);
  }
+
+ // CRITERIOS - INCLUINDO COMPATIBILIDADE HISTORICA
  match /criterios/{id} {
- function valid(d) { return d.idSetor is string && d.idSetor != '' && d.tipoExame in ['001','002'] && d.nomeCriterio is string && d.nomeCriterio.size() > 0; }
- allow read: if scope(resource.data) && (perm('criterios','read') || perm('grupoExames','read') || perm('exames','read'));
- allow create: if perm('criterios','create') && scope(request.resource.data) && valid(request.resource.data);
- allow update: if perm('criterios','update') && scope(resource.data) && stable() && valid(request.resource.data);
- allow delete: if perm('criterios','delete') && scope(resource.data);
+
+ function valid(d) {
+   return d.idSetor is string
+     && d.idSetor != ''
+     && d.tipoExame in ['001','002']
+     && d.nomeCriterio is string
+     && d.nomeCriterio.size() > 0;
  }
+
+ function criterioHistorico() {
+   return id in [
+     'LttNsOjWdoFtGxUg2Fah',
+     'dCjhv7flRQNE0kiP0ryM',
+     'vcebFJnIcvJozCiyjeyj',
+     'w9X8MAlFBd10V5yURXdF'
+   ];
+ }
+
+ function historicoAutorizado() {
+   let setores = [
+     'J8uZI9FdlFSKscl2qyEI',
+     'YKMcS1UePNkGWgHia0lP',
+     'gzNs620bDyOynm5f9tY9'
+   ];
+   let usuario = u();
+   return criterioHistorico()
+     && resource.data.get('idSetor', '') in ['', null]
+     && operational()
+     && (
+       global()
+       || (
+         usuario.perfil == 'gestor'
+         && usuario.get('idSetores', []).hasAny(setores)
+       )
+       || (
+         usuario.perfil in [
+           'regional','secretario','encarregado','instrutor'
+         ]
+         && usuario.get('idSetor', '') in setores
+       )
+     )
+     && (
+       global()
+       || usuario.perfil == 'gestor'
+       || usuario.get('acessos', {}).get('grupoExames', {}).get('read', false) == true
+       || usuario.get('acessos', {}).get('exames', {}).get('read', false) == true
+     );
+ }
+
+ allow get: if historicoAutorizado()
+   || (
+     scope(resource.data)
+     && (
+       perm('criterios','read')
+       || perm('grupoExames','read')
+       || perm('exames','read')
+     )
+   );
+
+ allow list: if scope(resource.data)
+   && (
+     perm('criterios','read')
+     || perm('grupoExames','read')
+     || perm('exames','read')
+   );
+
+ allow create: if !criterioHistorico()
+   && perm('criterios','create')
+   && scope(request.resource.data)
+   && valid(request.resource.data);
+
+ allow update: if !criterioHistorico()
+   && perm('criterios','update')
+   && scope(resource.data)
+   && stable()
+   && valid(request.resource.data);
+
+ allow delete: if !criterioHistorico()
+   && perm('criterios','delete')
+   && scope(resource.data);
+ }
+
  match /exames/{id} {
  allow read: if common(resource.data) && (perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read'));
  allow create: if exam(request.resource.data) && (perm('exames','create') || (perm('solicitacoes','create') && request.resource.data.status == 'solicitado'));
  allow update: if exam(resource.data) && exam(request.resource.data) && stable() && (perm('exames','update') || (perm('solicitacoes','update') && resource.data.status == 'solicitado' && request.resource.data.status == 'solicitado'));
  allow delete: if exam(resource.data) && perm('exames','delete');
  }
- match /setores/{id} { allow get: if sector(id); allow list: if global(); allow write: if global(); }
- match /igrejas/{id} { allow read: if global() || scope(resource.data); allow write: if global(); }
- match /instrumentos/{id} { allow read: if operational() || global(); allow write: if global(); }
+
+ match /setores/{id} {
+ allow get: if sector(id);
+ allow list: if global();
+ allow write: if global();
+ }
+
+ match /igrejas/{id} {
+ allow read: if global() || scope(resource.data);
+ allow write: if global();
+ }
+
+ match /instrumentos/{id} {
+ allow read: if operational() || global();
+ allow write: if global();
+ }
+
  match /logs/{id} {
  allow read: if global() || (perm('logs','read') && common(resource.data));
- function logPath(d) { return /databases/$(database)/documents/$(d.colecao)/$(d.documentoId); }
+
+ function logPath(d) {
+   return /databases/$(database)/documents/$(d.colecao)/$(d.documentoId);
+ }
+
  function logScope(d, alvo) {
    return d.idSetor == (d.colecao == 'setores' ? d.documentoId : alvo.get('idSetor',''))
      && d.idComum == alvo.get('idComum','')
      && (global() || (d.colecao in ['candidatos','exames','usuarios'] ? common(d) : scope(d)));
  }
+
  function logValid(d) {
    let p = logPath(d);
    return d.colecao in ['candidatos','exames','criterios','grupoExames','igrejas','setores','instrumentos','usuarios']
@@ -110,9 +217,8 @@ service cloud.firestore {
        || (d.acao == 'alteracao' && exists(p) && existsAfter(p) && logScope(d,getAfter(p).data))
        || (d.acao == 'exclusao' && exists(p) && !existsAfter(p) && logScope(d,get(p).data)));
  }
+
  allow create: if signed() && request.resource.data.usuarioUid == request.auth.uid && request.resource.data.usuarioEmail is string && request.resource.data.documentoId is string && logValid(request.resource.data);
  }
  }
 }
-
-
