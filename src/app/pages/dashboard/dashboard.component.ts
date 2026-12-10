@@ -7,7 +7,7 @@ import { Firestore, collection, collectionData, query, where } from '@angular/fi
 import { ContextoSetorService } from '../../services/contexto-setor.service';
 import { GestaoGlobalService } from '../../services/gestao-global.service';
 import { AuthService } from '../../services/auth.service';
-import { Candidatos, Exames, GrupoExames, Igrejas, FirestoreService } from '../../services/firestore.service';
+import { Candidatos, Exames, GrupoExames, Igrejas, Setor, FirestoreService } from '../../services/firestore.service';
 import { exameEstaAusente } from '../../services/exame-ausencia';
 import { listaPeriodo, listaPeriodoPratico } from '../../services/select.service';
 
@@ -34,6 +34,41 @@ export class DashboardComponent implements OnInit {
       return collectionData(q, { idField: 'id' }) as unknown as import('rxjs').Observable<T[]>;
     })).pipe(map(listas => listas.flat()));
   }
+  visaoGlobal = false;
+  porCidade = false;
+  private setoresPainel: Setor[] = [];
+  private examesAtuais: Exames[] = [];
+  private examesHistoricos: Exames[] = [];
+  linhasSetores: (Linha & { cidade: string; alunos: number; igrejas: number; setores: number })[] = [];
+  linhasCidades: (Linha & { cidade: string; alunos: number; igrejas: number; setores: number })[] = [];
+  readonly coresCidades = ['#2463a7','#24966c','#e6a43b','#9563ce','#4c9cae','#df6464'];
+  get totalAlunos(): number { return this.alunos.length; }
+  get totalIgrejas(): number { return this.igrejas.length; }
+  get totalInstrumentos(): number { return new Set(this.alunos.map(a => a.idInstrumento).filter(Boolean)).size; }
+  get fundoCidades(): string {
+    if (!this.totalAlunos) return '#e2e8f0';
+    let inicio = 0;
+    const fatias = this.linhasCidades.map((c,i) => {
+      const fim = inicio + this.percentual(c.alunos,this.totalAlunos);
+      const fatia = `${this.coresCidades[i % this.coresCidades.length]} ${inicio}% ${fim}%`;
+      inicio = fim;
+      return fatia;
+    });
+    return fatias.length ? `conic-gradient(${fatias.join(',')})` : '#e2e8f0';
+  }
+  atualizarMacro(): void {
+    if (!this.visaoGlobal) return;
+    const exames = this.verHistorico ? this.examesHistoricos : this.examesAtuais;
+    const alunoSetor = new Map(this.alunos.map(a => [a.id,a.idSetor]));
+    const cidade = (s: Setor) => [s.nomeCidade?.trim(),s.estado?.trim()].filter(Boolean).join(' - ') || 'Cidade não informada';
+    const linha = (nome: string, local: string, ids: string[]) => {
+      const conjunto = new Set(ids);
+      return { ...this.resumo(nome, exames.filter(e => conjunto.has(e.idSetor || alunoSetor.get(e.idAluno) || ''))), cidade: local, alunos: this.alunos.filter(a => conjunto.has(a.idSetor)).length, igrejas: this.igrejas.filter(i => conjunto.has(i.idSetor)).length, setores: ids.length };
+    };
+    this.linhasSetores = this.setoresPainel.filter(s => !!s.id).map(s => linha(s.nomeSetor,cidade(s),[s.id!])).sort((a,b) => a.cidade.localeCompare(b.cidade,'pt-BR') || a.nome.localeCompare(b.nome,'pt-BR'));
+    const cidades = [...new Set(this.setoresPainel.map(cidade))].sort((a,b) => a.localeCompare(b,'pt-BR'));
+    this.linhasCidades = cidades.map(c => linha(c,c,this.setoresPainel.filter(s => cidade(s) === c && !!s.id).map(s => s.id!)));
+  }
   verHistorico = false;
   carregando = true;
   erro = false;
@@ -58,6 +93,8 @@ export class DashboardComponent implements OnInit {
     combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$, this.firestore.getSetor()]).pipe(switchMap(([usuario, acesso, setor, setores]) => {
       this.erro = false;
       this.setorAtivo = setor;
+      this.visaoGlobal = acesso.global && !setor;
+      this.setoresPainel = setores.filter(s => !!s.id && this.contexto.podeEntrar(s.id) && (!setor || s.id === setor));
       this.podeSelecionar = !!usuario && (acesso.global || this.contexto.podeSelecionar);
       this.tituloContexto = setor ? (setores.find(s => s.id === setor)?.nomeSetor || 'Setor ativo') : acesso.global ? 'Gestao global' : 'Setores autorizados';
       this.permitido = !!usuario && (acesso.global || usuario.perfil === 'gestor' || this.auth.temPermissao('candidatos', 'read'));
@@ -74,7 +111,7 @@ export class DashboardComponent implements OnInit {
     }), takeUntilDestroyed(this.destroyRef)).subscribe({next: dados => {
       this.carregando = false;
       if (!dados) {
-        this.alunos = []; this.igrejas = []; this.mapaGrupos.clear(); this.examesFechados = [];
+        this.examesAtuais = []; this.examesHistoricos = []; this.linhasSetores = []; this.linhasCidades = []; this.alunos = []; this.igrejas = []; this.mapaGrupos.clear(); this.examesFechados = [];
         this.pendentes = 0; this.atual = this.resumo('Exames atuais', []);
         this.grupos = []; this.tipos = []; this.igrejasAtuais = []; this.anos = [];
         this.filtrarAno(this.ano); return;
@@ -88,6 +125,7 @@ export class DashboardComponent implements OnInit {
       const atuais = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.has(e.idGrupoExame) && this.mapaGrupos.get(e.idGrupoExame)?.concluido !== true);
       this.pendentes = permitidos.filter(e => e.status === 'solicitado').length;
       this.examesFechados = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.get(e.idGrupoExame)?.concluido === true);
+      this.examesAtuais = atuais;
       this.atual = this.resumo('Exames atuais', atuais);
       this.grupos = this.porGrupo(atuais);
       this.tipos = this.porTipo(atuais);
@@ -109,6 +147,8 @@ export class DashboardComponent implements OnInit {
     this.gruposHistoricos = this.porGrupo(lista);
     this.tiposHistoricos = this.porTipo(lista);
     this.igrejasHistoricas = this.porIgreja(lista);
+    this.examesHistoricos = lista;
+    this.atualizarMacro();
   }
   private resumo(nome: string, exames: Exames[]): Linha {
     const r: Linha = {nome, total: exames.length, aprovado: 0, reprovado: 0, ausente: 0, agendado: 0, andamento: 0, recuperacao: 0, cancelado: 0, outros: 0};

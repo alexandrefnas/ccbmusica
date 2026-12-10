@@ -1,15 +1,40 @@
 <main class="dashboard">
-  <header><div><small>CCB MÚSICA / AVALIAÇÕES</small><h2>Painel de Controle</h2><p>Acompanhamento do desempenho musical</p></div></header>
+  <header><div><small>CCB MÚSICA / AVALIAÇÕES</small><h2>{{visaoGlobal ? "Painel do Gestor Global" : "Painel de Controle"}}</h2><p>{{visaoGlobal ? "Visão consolidada por cidade e setor" : "Acompanhamento do desempenho musical"}}</p></div></header>
   <p *ngIf="carregando">Carregando indicadores...</p>
   <p *ngIf="erro" role="alert">Não foi possível carregar os dados do painel.</p>
   <p *ngIf="!carregando && !permitido">Sem acesso aos indicadores.</p>
   <ng-container *ngIf="permitido && !carregando && !erro">
     <button *ngIf="pendentes > 0 && liberaAcessoExames" class="pendentes" type="button" [disabled]="!liberaAcessoExames" (click)="abrirExames()"><span>Solicitações aguardando aceite</span><strong>{{pendentes}}</strong></button>
     <nav class="abas" aria-label="Visualização do painel">
-      <button type="button" [class.ativa]="!verHistorico" [attr.aria-pressed]="!verHistorico" (click)="verHistorico=false">Avaliações atuais</button>
-      <button type="button" [class.ativa]="verHistorico" [attr.aria-pressed]="verHistorico" (click)="verHistorico=true">Histórico</button>
+      <button type="button" [class.ativa]="!verHistorico" [attr.aria-pressed]="!verHistorico" (click)="verHistorico=false; atualizarMacro()">Avaliações atuais</button>
+      <button type="button" [class.ativa]="verHistorico" [attr.aria-pressed]="verHistorico" (click)="verHistorico=true; atualizarMacro()">Histórico</button>
     </nav>
     <div class="cabecalho"><small>{{verHistorico ? 'Grupos concluídos' : 'Grupos em aberto'}}</small><label *ngIf="verHistorico">Ano <select [value]="ano" (change)="filtrarAno($any($event.target).value)"><option value="todos">Todos</option><option *ngFor="let a of anos" [value]="a">{{a}}</option></select></label></div>
+    <ng-container *ngIf="visaoGlobal; else operacional">
+      <div class="indicadores macro-indicadores">
+        <div><i class="bi bi-people"></i><strong>{{totalAlunos}}</strong><span>Alunos</span></div>
+        <div><i class="bi bi-building"></i><strong>{{totalIgrejas}}</strong><span>Igrejas</span></div>
+        <div><i class="bi bi-music-note-beamed"></i><strong>{{totalInstrumentos}}</strong><span>Instrumentos utilizados</span></div>
+        <div><i class="bi bi-clipboard-check"></i><strong>{{(verHistorico ? historico : atual).total}}</strong><span>Avaliações</span></div>
+      </div>
+      <nav class="abas macro-abas" aria-label="Agrupamento geográfico">
+        <button type="button" [class.ativa]="!porCidade" [attr.aria-pressed]="!porCidade" (click)="porCidade=false"><i class="bi bi-diagram-3"></i> Por setor</button>
+        <button type="button" [class.ativa]="porCidade" [attr.aria-pressed]="porCidade" (click)="porCidade=true"><i class="bi bi-geo-alt"></i> Por cidade</button>
+      </nav>
+      <div class="macro-layout">
+        <section class="macro-tabela"><h3>{{porCidade ? 'Cidades' : 'Setores'}} — Resumo</h3>
+          <div class="tabela"><table><thead><tr><th>{{porCidade ? 'Cidade' : 'Setor'}}</th><th *ngIf="!porCidade">Cidade</th><th>{{porCidade ? 'Setores' : 'Igrejas'}}</th><th>Alunos</th><th>Exames</th><th>AP</th><th>RP</th><th>Aus.</th></tr></thead>
+          <tbody><tr *ngFor="let l of (porCidade ? linhasCidades : linhasSetores)"><td>{{l.nome}}</td><td *ngIf="!porCidade">{{l.cidade}}</td><td>{{porCidade ? l.setores : l.igrejas}}</td><td>{{l.alunos}}</td><td>{{l.total}}</td><td class="ap">{{l.aprovado}}</td><td class="rp">{{l.reprovado}}</td><td>{{l.ausente}}</td></tr></tbody>
+          <tfoot *ngIf="(verHistorico ? historico : atual) as r"><tr><th>Total</th><td *ngIf="!porCidade"></td><td>{{porCidade ? linhasSetores.length : totalIgrejas}}</td><td>{{totalAlunos}}</td><td>{{r.total}}</td><td>{{r.aprovado}}</td><td>{{r.reprovado}}</td><td>{{r.ausente}}</td></tr></tfoot></table></div>
+          <p *ngIf="!linhasSetores.length">Nenhum setor disponível.</p>
+        </section>
+        <div class="macro-lateral">
+          <section><h3>Alunos por cidade</h3><div class="donut-layout"><div class="donut" [style.background]="fundoCidades"><div><strong>{{totalAlunos}}</strong><small>Alunos</small></div></div><div class="chaves"><span *ngFor="let c of linhasCidades; let i = index"><i [style.background]="coresCidades[i % coresCidades.length]"></i>{{c.nome}} <b>{{c.alunos}} ({{percentual(c.alunos,totalAlunos) | number:'1.0-1'}}%)</b></span></div></div></section>
+          <section><h3>Setores por cidade</h3><div class="macro-cidade" *ngFor="let c of linhasCidades"><i class="bi bi-geo-alt"></i><strong>{{c.nome}}</strong><span>{{c.setores}} {{c.setores === 1 ? 'setor' : 'setores'}}</span></div></section>
+        </div>
+      </div>
+    </ng-container>
+    <ng-template #operacional>
     <ng-container *ngIf="(verHistorico ? historico : atual) as r">
       <div class="indicadores"><div><span>Exames</span><strong>{{r.total}}</strong></div><div class="ap"><span>Aprovados</span><strong>{{r.aprovado}}</strong></div><div class="rp"><span>Reprovados</span><strong>{{r.reprovado}}</strong></div><div><span>Ausentes</span><strong>{{r.ausente}}</strong></div></div>
       <div class="analise">
@@ -22,6 +47,7 @@
       <section><h3>Resultados por grupo</h3><ng-container *ngTemplateOutlet="linhas; context: {$implicit: verHistorico ? gruposHistoricos : grupos}"></ng-container></section>
     </div>
     <section class="igrejas"><h3>Resultados por igreja</h3><ng-container *ngTemplateOutlet="linhas; context: {$implicit: verHistorico ? igrejasHistoricas : igrejasAtuais}"></ng-container></section>
+    </ng-template>
   </ng-container>
 </main>
 <ng-template #linhas let-lista>
