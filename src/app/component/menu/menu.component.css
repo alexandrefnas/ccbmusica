@@ -3,7 +3,7 @@
 .contexto { padding:10px; margin-bottom:8px; background:#eef4fb; border-radius:8px; display:grid; gap:6px; }
 .contexto small { color:#52667e; }
 .contexto strong { overflow-wrap:anywhere; }
-.menu h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:#52667e; margin:15px 10px 5px; }
+.menu h2 { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#24364b; margin:14px 0 5px; padding:7px 10px; background:#e8eff7; border-left:3px solid #1b4f9c; border-radius:0 4px 4px 0; }
 .menu a, .menu button { display:flex; align-items:center; gap:9px; padding:9px 10px; min-height:36px; width:100%; box-sizing:border-box; border:0; border-radius:6px; text-decoration:none; color:inherit; background:transparent; text-align:left; font:inherit; font-size:13px; cursor:pointer; }
 .menu a:hover, .menu button:hover { background:#e3edf8; }
 .menu a.ativo { background:#1b4f9c; color:white; font-weight:600; }
