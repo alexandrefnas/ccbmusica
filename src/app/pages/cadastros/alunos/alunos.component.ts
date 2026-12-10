@@ -33,6 +33,7 @@ import {
   upper,
 } from '../../../services/select.service';
 import { AuthService, PermissoesCRUD } from '../../../services/auth.service';
+import { ContextoSetorService } from '../../../services/contexto-setor.service';
 import { AlertService } from '../../../services/alert.service';
 
 @Component({
@@ -56,6 +57,7 @@ export class AlunosComponent implements OnInit {
     private fb: FormBuilder,
     private firestoreService: FirestoreService,
     private auth: AuthService,
+    private contexto: ContextoSetorService,
     private snackBar: MatSnackBar,
     private alertService: AlertService,
   ) {
@@ -285,7 +287,7 @@ export class AlunosComponent implements OnInit {
   }
 
   usuarioEhAdmin(): boolean {
-    return this.auth.usuario?.perfil === 'admin';
+    return false;
   }
 
   // ngOnInit(): void {
@@ -345,36 +347,12 @@ export class AlunosComponent implements OnInit {
   ngOnInit(): void {
     const usuario = this.auth.usuario;
     this.liberaHistorico = this.auth.temPermissao('exames', 'read');
-    // SOMENTE ADMIN
-    if (usuario?.perfil === 'admin') {
-      this.firestoreService.getSetor().subscribe((setores) => {
-        this.listaSetor = setores
-          .map((s) => ({
-            value: s.id!,
-            label: s.nomeSetor,
-          }))
-          .sort((a, b) => a.label.localeCompare(b.label));
-      });
-
-      this.escutarMudancaSetor();
-    }
 
     this.firestoreService.getIgrejas().subscribe((lista: Igrejas[]) => {
-      // ADMIN
-      if (usuario?.perfil === 'admin') {
-        this.listaIgrejaTodas = lista.map((l) => ({
-          value: l.id!,
-          label: l.nomeCongregacao?.toUpperCase() || '',
-          idSetor: l.idSetor,
-        }));
-        this.listaIgreja = [];
-
-        return;
-      }
 
       // DEMAIS PERFIS
       const igrejasFiltradas = lista.filter((igreja) =>
-        this.auth.temAcessoAoRegistro({
+        igreja.idSetor === this.contexto.idSetor && this.auth.temAcessoAoRegistro({
           idSetor: igreja.idSetor,
           idComum: igreja.id,
         }),
@@ -447,7 +425,6 @@ export class AlunosComponent implements OnInit {
   }
 
   deveMostrarCampoComum(): boolean {
-    if (this.auth.usuario?.perfil === 'admin') return true;
 
     return this.listaIgreja.length > 1;
   }
@@ -456,26 +433,9 @@ export class AlunosComponent implements OnInit {
     this.carregarDados();
   }
 
-  escutarMudancaSetor(): void {
-    this.getControl('idSetor').valueChanges.subscribe((idSetor) => {
-      if (this.auth.usuario?.perfil !== 'admin') return;
-
-      this.listaIgreja = this.listaIgrejaTodas
-        .filter((i) => i.idSetor === idSetor)
-        .sort((a, b) => a.label.localeCompare(b.label));
-
-      this.dadosForms.patchValue(
-        {
-          idComum: '',
-        },
-        { emitEvent: false },
-      );
-    });
-  }
 
   escutarMudancaIgreja(): void {
     this.getControl('idComum').valueChanges.subscribe((idIgreja) => {
-      if (this.auth.usuario?.perfil === 'admin') return;
 
       const igrejaSelecionada = this.listaIgreja.find(
         (i) => i.value === idIgreja,
@@ -837,7 +797,7 @@ export class AlunosComponent implements OnInit {
       (i) => i.value === this.dadosForms.value.idComum,
     );
 
-    if (!igrejaSelecionada) {
+    if (!igrejaSelecionada || igrejaSelecionada.idSetor !== this.contexto.idSetor) {
       // alert('Comum inválida.');
       this.alertService.erro('Comum inválida.');
       return;
@@ -934,10 +894,8 @@ export class AlunosComponent implements OnInit {
 
     this.dadosParaEditar = null;
     this.dadosForms.reset();
+    this.getControl('idSetor').setValue(this.contexto.idSetor || '');
 
-    if (this.auth.usuario?.perfil === 'admin') {
-      this.listaIgreja = [];
-    }
 
     // this.mostrarModal = true;
   }
@@ -949,11 +907,6 @@ export class AlunosComponent implements OnInit {
   this.modoHistorico = false;
 
     this.dadosParaEditar = { ...select };
-    if (this.auth.usuario?.perfil === 'admin') {
-      this.listaIgreja = this.listaIgrejaTodas.filter(
-        (i) => i.idSetor === select.idSetor,
-      ).sort((a, b) => a.label.localeCompare(b.label));;
-    }
 
     this.dadosForms.patchValue({
       nomeAluno: select.nomeAluno || '',
@@ -1011,9 +964,6 @@ export class AlunosComponent implements OnInit {
     this.dadosParaEditar = null;
 
     // (opcional) restaura a lista de comuns do admin
-    if (this.auth.usuario?.perfil === 'admin') {
-      this.listaIgreja = [];
-    }
   }
 
   fecharHistoricoAluno(): void {

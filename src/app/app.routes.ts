@@ -1,3 +1,4 @@
+import { gestaoGlobalGuard } from './guards/gestao-global.guard';
 import { contextoSetorGuard } from './guards/contexto-setor.guard';
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
@@ -148,6 +149,11 @@ export const routes: Routes = [
           import('./pages/sem-permissao/sem-permissao.component').then(
             (m) => m.SemPermissaoComponent,
           ),
+      },
+      {
+        path: 'gestores',
+        loadComponent: () => import('./pages/configuracoes/gestores.component').then(m => m.GestoresComponent),
+        canActivate: [AuthGuard, gestaoGlobalGuard],
       },
       {
         path: 'selecionar-setor',

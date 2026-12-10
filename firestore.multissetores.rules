@@ -6,7 +6,7 @@ service cloud.firestore {
  function u() { return get(userPath(request.auth.uid)).data; }
  function member(uid) { return /databases/$(database)/documents/gestoresGlobais/$(uid); }
  function config() { return /databases/$(database)/documents/configuracoes/gestaoGlobal; }
- function global() { return signed() && exists(member(request.auth.uid)) && get(member(request.auth.uid)).data.ativo == true; }
+ function global() { return operational() && exists(member(request.auth.uid)) && get(member(request.auth.uid)).data.ativo == true; }
  function principal() { return global() && get(config()).data.uidPrincipal == request.auth.uid; }
  function operational() { return signed() && exists(userPath(request.auth.uid)) && u().get('desativado',false) == false; }
  function manager() { return operational() && u().perfil == 'gestor'; }
@@ -37,15 +37,24 @@ service cloud.firestore {
     );
 }
  function protectedUser(uid) { return exists(member(uid)); }
+ function validLinks(d) {
+   let ids = d.get('idSetores', []);
+   return ids is list && (d.perfil == 'gestor'
+     ? (ids.size() > 0 && ids.toSet().size() == ids.size() && !ids.hasAny(['', null]) && d.get('idSetor','') == '' && d.get('idComum','') == '')
+     : ids.size() == 0);
+ }
+ function activeUserAfter(uid) {
+   return existsAfter(userPath(uid)) && getAfter(userPath(uid)).data.get('desativado',false) == false;
+ }
  match /gestoresGlobais/{uid} {
  allow get: if signed() && (request.auth.uid == uid || global());
  allow list: if global();
- allow create, update: if principal() && request.resource.data.keys().hasOnly(['ativo']) && request.resource.data.ativo is bool && exists(userPath(uid)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.ativo == true);
+ allow create, update: if principal() && request.resource.data.keys().hasOnly(['ativo']) && request.resource.data.ativo is bool && exists(userPath(uid)) && (!request.resource.data.ativo || activeUserAfter(uid)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.ativo == true);
  allow delete: if principal() && uid != getAfter(config()).data.uidPrincipal;
  }
  match /configuracoes/gestaoGlobal {
  allow get: if global();
- allow update: if principal() && request.resource.data.keys().hasOnly(['uidPrincipal']) && existsAfter(member(request.resource.data.uidPrincipal)) && getAfter(member(request.resource.data.uidPrincipal)).data.ativo == true && existsAfter(userPath(request.resource.data.uidPrincipal));
+ allow update: if principal() && request.resource.data.keys().hasOnly(['uidPrincipal']) && existsAfter(member(request.resource.data.uidPrincipal)) && getAfter(member(request.resource.data.uidPrincipal)).data.ativo == true && activeUserAfter(request.resource.data.uidPrincipal);
  }
  match /usuarios/{uid} {
  allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && target(resource.data)));
@@ -53,8 +62,8 @@ service cloud.firestore {
    && resource.data.perfil in ['regional','secretario','encarregado','instrutor']
    && (manager() || level(resource.data.perfil) <= level(u().perfil))
    && (!local() || common(resource.data)));
- allow create: if !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
- allow update: if (!protectedUser(uid) || principal()) && (global() || (perm('usuarios','update') && target(resource.data) && target(request.resource.data) && stable() && request.resource.data.get('acessos',{}) == resource.data.get('acessos',{}) && request.resource.data.perfil == resource.data.perfil));
+ allow create: if validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
+ allow update: if validLinks(request.resource.data) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || principal()) && (global() || (perm('usuarios','update') && target(resource.data) && target(request.resource.data) && stable() && request.resource.data.get('acessos',{}) == resource.data.get('acessos',{}) && request.resource.data.perfil == resource.data.perfil));
  allow delete: if global() && !protectedUser(uid);
  }
  match /candidatos/{id} {

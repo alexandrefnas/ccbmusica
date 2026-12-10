@@ -351,7 +351,7 @@ export class ExamesComponent implements OnInit {
   }
 
   usuarioEhAdmin(): boolean {
-    return this.auth.usuario?.perfil === 'admin';
+    return this.auth.globalAutorizado;
   }
 
   permissao(tipo: keyof PermissoesCRUD): boolean {
@@ -1324,7 +1324,7 @@ export class ExamesComponent implements OnInit {
   carregarGrupoExames(): void {
     this.firestoreService.getSemestres().subscribe((lista: GrupoExames[]) => {
       const listaPermitida =
-        this.auth.usuario?.perfil === 'admin'
+        this.auth.globalAutorizado
           ? lista
           : lista.filter((item) =>
               this.auth.temAcessoAoRegistro({

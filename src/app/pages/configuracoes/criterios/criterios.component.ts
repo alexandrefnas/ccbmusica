@@ -3,6 +3,7 @@ import { Component, DestroyRef, inject, OnInit } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, firstValueFrom, of, startWith, switchMap, take } from 'rxjs';
+import { ContextoSetorService } from '../../../services/contexto-setor.service';
 import { AlertService } from '../../../services/alert.service';
 import { AuthService, PermissoesCRUD } from '../../../services/auth.service';
 import { Criterio, FirestoreService } from '../../../services/firestore.service';
@@ -31,6 +32,7 @@ type LinhaCriterio = Criterio & { tipoExameLabel: string };
 })
 export class CriteriosComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly contexto = inject(ContextoSetorService);
 
   dados: LinhaCriterio[] = [];
   criterios: Criterio[] = [];
@@ -127,32 +129,13 @@ export class CriteriosComponent implements OnInit {
       },
     });
 
-    this.auth.currentUserData$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((usuario) => {
-      this.ehAdmin = usuario?.perfil === 'admin';
+    this.contexto.setorAtivo$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((idSetor) => {
+      this.ehAdmin = false;
       this.liberaCriar = this.permissao('create');
       this.liberaEditar = this.permissao('update');
       this.liberaDeletar = this.permissao('delete');
 
-      if (this.ehAdmin) {
-        this.firestoreService.getSetor()
-          .pipe(takeUntilDestroyed(this.destroyRef))
-          .subscribe({
-            next: (setores) => {
-              this.listaSetores = setores
-                .filter((setor) => !!setor.id)
-                .map((setor) => ({ value: setor.id!, label: setor.nomeSetor }))
-                .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
-            },
-            error: () => this.alertService.erro('Não foi possível carregar os setores.'),
-          });
-        // O administrador seleciona explicitamente o setor, sem ver dados antes disso.
-        if (this.setorFiltro.value && !this.listaSetores.some((s) => s.value === this.setorFiltro.value)) {
-          this.setorFiltro.setValue('');
-        }
-      } else {
-        // Regional/secretário e demais perfis ficam restritos ao setor do próprio usuário.
-        this.setorFiltro.setValue(usuario?.idSetor || '');
-      }
+      this.setorFiltro.setValue(idSetor || '');
     });
   }
 
@@ -209,9 +192,8 @@ export class CriteriosComponent implements OnInit {
     const item = this.dadosParaEditar;
     if (!this.permissao(item ? 'update' : 'create') || this.salvando || !this.setorAtivo) return;
 
-    const usuario = this.auth.usuario;
     const idSetor = this.setorAtivo;
-    if (!this.ehAdmin && idSetor !== usuario?.idSetor) {
+    if (idSetor !== this.contexto.idSetor) {
       this.alertService.erro('Setor incompatível com o usuário.');
       return;
     }

@@ -59,6 +59,21 @@ export class GestaoGlobalService {
     });
   }
 
+  async definirSetores(uid: string, ids: string[]): Promise<void> {
+    const setores = [...new Set(ids.filter(Boolean))];
+    if (!setores.length) throw new Error('Selecione pelo menos um setor.');
+    await runTransaction(this.db, async tx => {
+      const atual = this.auth.currentUser?.uid;
+      if (!atual || atual === uid) throw new Error('Operação não autorizada.');
+      const gestor = await tx.get(this.membro(atual));
+      const alvo = await tx.get(this.membro(uid));
+      const usuario = await tx.get(doc(this.db, 'usuarios', uid));
+      const documentos = await Promise.all(setores.map(id => tx.get(doc(this.db, 'setores', id))));
+      if (gestor.data()?.['ativo'] !== true || alvo.exists() || !usuario.exists() || documentos.some(s => !s.exists())) throw new Error('Vínculo não autorizado ou setor inexistente.');
+      tx.update(usuario.ref, { perfil: 'gestor', idSetores: setores, idSetor: '', idComum: '' });
+    });
+  }
+
   async definirAcesso(uid: string, ativo: boolean): Promise<void> {
     await runTransaction(this.db, async (tx) => {
       const config = await tx.get(this.config);

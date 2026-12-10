@@ -1,0 +1,24 @@
+[debug] [2026-12-10T02:41:44.916Z] ----------------------------------------------------------------------
+[debug] [2026-12-10T02:41:44.920Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\Rezende\AppData\Roaming\npm\node_modules\firebase-tools\lib\bin\firebase.js emulators:start --only firestore --project demo-ccbmusica --config firebase.emulator.json
+[debug] [2026-12-10T02:41:44.921Z] CLI Version:   15.33.0
+[debug] [2026-12-10T02:41:44.921Z] Platform:      win32
+[debug] [2026-12-10T02:41:44.921Z] Node Version:  v24.21.0
+[debug] [2026-12-10T02:41:44.922Z] Detected Agent: unknown
+[debug] [2026-12-10T02:41:44.922Z] Time:          Wed Dec 09 2026 23:41:44 GMT-0300 (Horário Padrão de Brasília)
+[debug] [2026-12-10T02:41:44.922Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-12-10T02:41:53.890Z] openjdk version "21.0.12.1" 2026-08-18 LTS
+
+[debug] [2026-12-10T02:41:53.890Z] OpenJDK Runtime Environment Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.12.1+1 (build 21.0.12.1+1-LTS, mixed mode, sharing)
+
+[debug] [2026-12-10T02:41:54.013Z] Parsed Java major version: 21
+[info] i  emulators: Starting emulators: firestore {"metadata":{"emulator":{"name":"hub"},"message":"Starting emulators: firestore"}}
+[info] i  emulators: Detected demo project ID "demo-ccbmusica", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail. {"metadata":{"emulator":{"name":"hub"},"message":"Detected demo project ID \"demo-ccbmusica\", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail."}}
+[debug] [2026-12-10T02:41:54.032Z] [logging] Logging Emulator only supports listening on one address (127.0.0.1). Not listening on ::1
+[debug] [2026-12-10T02:41:54.033Z] assigned listening specs for emulators {"user":{"firestore":[{"address":"127.0.0.1","family":"IPv4","port":8080}],"firestore.websocket":[{"address":"127.0.0.1","family":"IPv4","port":9150}],"hub":[{"address":"127.0.0.1","family":"IPv4","port":4400},{"address":"::1","family":"IPv6","port":4400}],"ui":[{"address":"127.0.0.1","family":"IPv4","port":4000},{"address":"::1","family":"IPv6","port":4000}],"logging":[{"address":"127.0.0.1","family":"IPv4","port":4500}]},"metadata":{"message":"assigned listening specs for emulators"}}
+[debug] [2026-12-10T02:41:54.042Z] Write emulator hub locator at C:\Users\Rezende\AppData\Local\Temp\hub-demo-ccbmusica.json
+[debug] [2026-12-10T02:41:54.063Z] Ignoring unsupported arg: auto_download {"metadata":{"emulator":{"name":"firestore"},"message":"Ignoring unsupported arg: auto_download"}}
+[debug] [2026-12-10T02:41:54.064Z] Ignoring unsupported arg: single_project_mode_error {"metadata":{"emulator":{"name":"firestore"},"message":"Ignoring unsupported arg: single_project_mode_error"}}
+[debug] [2026-12-10T02:41:54.064Z] Starting Firestore Emulator with command {"binary":"java","args":["-Dgoogle.cloud_firestore.debug_log_level=FINE","-Duser.language=en","-jar","C:\\Users\\Rezende\\.cache\\firebase\\emulators\\cloud-firestore-emulator-v1.22.0.jar","--host","127.0.0.1","--port",8080,"--websocket_port",9150,"--database-edition","standard","--project_id","demo-ccbmusica","--rules","E:\\Projetos\\ccbmusica\\firestore.multissetores.rules","--single_project_mode",true],"optionalArgs":["port","webchannel_port","host","rules","websocket_port","database-edition","functions_emulator","seed_from_export","project_id","single_project_mode"],"joinArgs":false,"shell":false,"port":8080} {"metadata":{"emulator":{"name":"firestore"},"message":"Starting Firestore Emulator with command {\"binary\":\"java\",\"args\":[\"-Dgoogle.cloud_firestore.debug_log_level=FINE\",\"-Duser.language=en\",\"-jar\",\"C:\\\\Users\\\\Rezende\\\\.cache\\\\firebase\\\\emulators\\\\cloud-firestore-emulator-v1.22.0.jar\",\"--host\",\"127.0.0.1\",\"--port\",8080,\"--websocket_port\",9150,\"--database-edition\",\"standard\",\"--project_id\",\"demo-ccbmusica\",\"--rules\",\"E:\\\\Projetos\\\\ccbmusica\\\\firestore.multissetores.rules\",\"--single_project_mode\",true],\"optionalArgs\":[\"port\",\"webchannel_port\",\"host\",\"rules\",\"websocket_port\",\"database-edition\",\"functions_emulator\",\"seed_from_export\",\"project_id\",\"single_project_mode\"],\"joinArgs\":false,\"shell\":false,\"port\":8080}"}}
+[info] i  firestore: Firestore Emulator logging to firestore-debug.log {"metadata":{"emulator":{"name":"firestore"},"message":"Firestore Emulator logging to \u001b[1mfirestore-debug.log\u001b[22m"}}

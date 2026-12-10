@@ -1,43 +1,21 @@
-import { CommonModule, NgFor, NgIf } from '@angular/common';
-import { Component } from '@angular/core';
-import {
-  trigger,
-  state,
-  style,
-  animate,
-  transition,
-} from '@angular/animations';
+import { CommonModule } from '@angular/common';
+import { Component, inject } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
-import { AuthService } from '../../services/auth.service';
+import { AuthService, Acessos } from '../../services/auth.service';
 import { AppComponent } from '../../app.component';
+import { ContextoSetorService } from '../../services/contexto-setor.service';
+import { GestaoGlobalService } from '../../services/gestao-global.service';
+import { FirestoreService } from '../../services/firestore.service';
+import { combineLatest, map, switchMap, of } from 'rxjs';
 
-@Component({
-  selector: 'tcx-menu',
-  standalone: true,
-  imports: [CommonModule, RouterModule],
-  templateUrl: './menu.component.html',
-  styleUrl: './menu.component.css',
-  animations: [
-    trigger('expandCollapse', [
-      state('void', style({ height: '0px', opacity: 0 })),
-      state('*', style({ height: '*', opacity: 1 })),
-      transition(':enter', [
-        style({ height: '0px', opacity: 0 }),
-        animate('200ms ease-out'),
-      ]),
-      transition(':leave', [
-        animate('200ms ease-in', style({ height: '0px', opacity: 0 })),
-      ]),
-    ]),
-  ],
-})
+@Component({ selector: 'tcx-menu', standalone: true, imports: [CommonModule, RouterModule], templateUrl: './menu.component.html', styleUrl: './menu.component.css' })
 export class MenuComponent {
-  mostrarGrupo = false;
-  mostrarGrupo1 = false;
-  mostrarGrupo2 = false;
-  mostrarGrupo3 = false;
-  mostrarGrupo4 = false; // relatorios
-
+  private auth = inject(AuthService);
+  private router = inject(Router);
+  private appcomp = inject(AppComponent);
+  private contexto = inject(ContextoSetorService);
+  private gestao = inject(GestaoGlobalService);
+  private firestore = inject(FirestoreService);
   cadastros = [
     {
       label: 'Alunos',
@@ -131,109 +109,28 @@ export class MenuComponent {
     },
   ];
 
-  constructor(
-    private router: Router,
-    private auth: AuthService,
-    private appcomp: AppComponent,
-  ) {}
 
- public menuHome(): void {
-    this.mostrarGrupo = false;
-    this.mostrarGrupo1 = false;
-    this.mostrarGrupo2 = false;
-    this.mostrarGrupo3 = false;
-    this.mostrarGrupo4 = false;
-    this.abrirRota('/home');
-  }
-
-  menuCadastro(): void {
-    this.mostrarGrupo = !this.mostrarGrupo;
-    this.mostrarGrupo1 = false;
-    this.mostrarGrupo2 = false;
-    this.mostrarGrupo3 = false;
-    this.mostrarGrupo4 = false;
-  }
-
-  menuManutencao(): void {
-    this.mostrarGrupo = false;
-    this.mostrarGrupo1 = !this.mostrarGrupo1;
-    this.mostrarGrupo2 = false;
-    this.mostrarGrupo3 = false;
-    this.mostrarGrupo4 = false;
-  }
-
-  menuOutros(): void {
-    this.mostrarGrupo = false;
-    this.mostrarGrupo1 = false;
-    this.mostrarGrupo2 = false;
-    this.mostrarGrupo3 = !this.mostrarGrupo3;
-    this.mostrarGrupo4 = false;
-  }
-
-  menuRelatorios(): void {
-    this.mostrarGrupo = false;
-    this.mostrarGrupo1 = false;
-    this.mostrarGrupo2 = false;
-    this.mostrarGrupo3 = false;
-    this.mostrarGrupo4 = !this.mostrarGrupo4;
-  }
-
-  menuTestes(): void {
-    this.mostrarGrupo = false;
-    this.mostrarGrupo1 = false;
-    this.mostrarGrupo2 = !this.mostrarGrupo2;
-    this.mostrarGrupo3 = false;
-    this.mostrarGrupo4 = false;
-  }
-
-  abrirRota(rota: string): void {
-    this.router.navigateByUrl(rota);
+  readonly menu$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
+    switchMap(([usuario, acesso, setor]) => {
+      const ativo = !!setor && this.contexto.podeEntrar(setor);
+      const selecionar = acesso.global || usuario?.perfil === 'gestor';
+      const filtrar = (itens: typeof this.cadastros) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
+      const grupos = [
+        { titulo: 'Cadastros', itens: ativo ? filtrar(this.cadastros) : [] },
+        { titulo: 'Avaliações', itens: ativo ? filtrar(this.avaliacoes) : [] },
+        { titulo: 'Relatórios', itens: ativo ? filtrar(this.relatorios) : [] },
+        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs'].includes(p.tabela))) },
+        { titulo: 'Gestão', itens: acesso.global && !ativo ? [{ label: 'Gestores', rota: '/gestores', tabela: '', icon: 'bi bi-shield-lock' }] : [] },
+        { titulo: 'Conta', itens: usuario ? this.outros : [] }
+      ].filter(g => g.itens.length);
+      const base = { ativo, selecionar, grupos, titulo: ativo ? 'Setor ativo' : acesso.global ? 'Gestão global' : 'Setores autorizados' };
+      return ativo ? this.firestore.getSetor().pipe(map(setores => ({ ...base, titulo: setores.find(s => s.id === setor)?.nomeSetor || base.titulo }))) : of(base);
+    })
+  );
+  fecharMenuMobile(): void { this.appcomp.fecharMenuMobile(); }
+  async sairSetor(): Promise<void> {
+    await this.router.navigateByUrl('/home');
+    this.contexto.sair();
     this.fecharMenuMobile();
-
-    // this.appcomp.alternarMenu = !this.appcomp.menuOculto;
-  }
-
-  fecharMenuMobile(): void {
-    this.appcomp.fecharMenu();
-  }
-
-  get cadastroFiltrados() {
-    if (!this.auth.usuario) return [];
-
-    return this.cadastros.filter((p) =>
-      this.auth.temPermissao(p.tabela as any, 'read'),
-    );
-  }
-
-  get manutencaoFiltrados() {
-    if (!this.auth.usuario) return [];
-
-    return this.manutencao.filter((p) =>
-      this.auth.temPermissao(p.tabela as any, 'read'),
-    );
-  }
-
-  get relatorioFiltrados() {
-    if (!this.auth.usuario) return [];
-
-    return this.manutencao.filter((p) =>
-      this.auth.temPermissao(p.tabela as any, 'read'),
-    );
-  }
-
-  get avaliacoesFiltradas() {
-    if (!this.auth.usuario) return [];
-
-    return this.avaliacoes.filter((p) =>
-      this.auth.temPermissao(p.tabela as any, 'read'),
-    );
-  }
-
-  get outrosGrupos() {
-    if (!this.auth.usuario) return [];
-
-    return this.outros.filter((p) =>
-      this.auth.temPermissao(p.tabela as any, 'read'),
-    );
   }
 }

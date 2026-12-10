@@ -177,7 +177,7 @@ export class IgrejasComponent implements OnInit {
   carregarSetores(): void {
     this.firestoreService.getSetor().subscribe((lista: Setor[]) => {
       const setoresFiltrados =
-        this.auth.usuario?.perfil === 'admin'
+        this.auth.globalAutorizado
           ? lista
           : lista.filter((setor) =>
               this.auth.temAcessoAoRegistro({
@@ -332,7 +332,7 @@ export class IgrejasComponent implements OnInit {
       this.firestoreService.getSetor(),
     ]).subscribe(([igrejas, setores]) => {
       const igrejasFiltradas =
-        this.auth.usuario?.perfil === 'admin'
+        this.auth.globalAutorizado
           ? igrejas
           : igrejas.filter((igreja) =>
               this.auth.temAcessoAoRegistro({

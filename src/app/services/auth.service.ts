@@ -91,6 +91,7 @@ export class AuthService {
   private router = inject(Router);
 
   authUserSnapshot: Usuarios | null = null;
+  globalAutorizado = false;
 
   public authInicializado$ = new BehaviorSubject<boolean>(false);
   public usuarioLogado$ = new BehaviorSubject<Usuarios | null>(null);
@@ -127,6 +128,7 @@ export class AuthService {
       shareReplay({ bufferSize: 1, refCount: true }),
     );
 
+    this.gestao.acesso$.subscribe(acesso => this.globalAutorizado = acesso.global);
     this.currentUserData$.subscribe();
   }
 
@@ -199,7 +201,7 @@ export class AuthService {
 
     if (!usuario) return false;
 
-    if (usuario.perfil === 'admin') return true;
+    if (this.globalAutorizado || usuario.perfil === 'gestor') return true;
 
     return usuario.acessos?.[tabela]?.[tipo] === true;
   }
@@ -315,8 +317,10 @@ export class AuthService {
 
     if (!usuario) return false;
 
-    // Admin vê tudo
-    if (usuario.perfil === 'admin') return true;
+    const contexto = this.injector.get(ContextoSetorService);
+    if (this.globalAutorizado || usuario.perfil === 'gestor') {
+      return !!contexto.idSetor && contexto.podeEntrar(contexto.idSetor) && registro.idSetor === contexto.idSetor;
+    }
 
     // Regional e Secretário veem o setor inteiro
     if (usuario.perfil === 'regional' || usuario.perfil === 'secretario') {

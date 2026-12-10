@@ -32,6 +32,7 @@ import {
   Setor,
 } from '../../../services/firestore.service';
 import { AlertService } from '../../../services/alert.service';
+import { ContextoSetorService } from '../../../services/contexto-setor.service';
 
 @Component({
   selector: 'tcx-usuarios',
@@ -161,6 +162,7 @@ export class UsuariosComponent implements OnInit {
     private snackBar: MatSnackBar,
     private firestoreService: FirestoreService,
     private alertService: AlertService,
+    private contexto: ContextoSetorService,
   ) {
     // this.dadosForms = this.fb.group({
     //   nome: ['', Validators.required],
@@ -199,7 +201,7 @@ export class UsuariosComponent implements OnInit {
     if (!logado) return acessos;
 
     // Admin pode liberar tudo
-    if (logado.perfil === 'admin') {
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') {
       return acessos;
     }
 
@@ -258,7 +260,7 @@ export class UsuariosComponent implements OnInit {
     if (!logado || !acessosGroup) return;
 
     // Admin pode alterar tudo
-    if (logado.perfil === 'admin') return;
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') return;
 
     const acessosLogado = this.getAcessosLogado();
 
@@ -314,9 +316,9 @@ export class UsuariosComponent implements OnInit {
 
   private podeGerenciarPerfil(perfilAlvo: Perfil | string): boolean {
     const logado = this.auth.usuario;
-    if (!logado) return false;
+    if (!logado || !['regional', 'secretario', 'encarregado', 'instrutor'].includes(perfilAlvo)) return false;
 
-    if (logado.perfil === 'admin') return true;
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') return true;
 
     return this.nivelPerfil(perfilAlvo) <= this.nivelPerfil(logado.perfil);
   }
@@ -365,7 +367,7 @@ export class UsuariosComponent implements OnInit {
   }
 
   usuarioEhAdmin(): boolean {
-    return this.auth.usuario?.perfil === 'admin';
+    return false;
   }
 
   buttonClick(): void {
@@ -388,9 +390,9 @@ export class UsuariosComponent implements OnInit {
 
     if (!usuario) return;
 
-    if (usuario.perfil !== 'admin') {
+    {
       this.dadosForms.patchValue({
-        idSetor: usuario.idSetor || '',
+        idSetor: this.contexto.idSetor || '',
       });
 
       this.listaComunsSelect = this.listaComuns
@@ -492,8 +494,8 @@ export class UsuariosComponent implements OnInit {
   //     return;
   //   }
 
-  //   if (logado.perfil === 'admin') {
-  //     this.listaTipoUsuarioPermitida = this.listaTipoUsuario;
+  //   if (this.auth.globalAutorizado || logado.perfil === 'gestor') {
+  //     this.listaTipoUsuarioPermitida = this.listaTipoUsuario.filter(p => this.podeGerenciarPerfil(p.value));
   //     return;
   //   }
 
@@ -513,8 +515,8 @@ export class UsuariosComponent implements OnInit {
       return;
     }
 
-    if (logado.perfil === 'admin') {
-      this.listaTipoUsuarioPermitida = this.listaTipoUsuario;
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') {
+      this.listaTipoUsuarioPermitida = this.listaTipoUsuario.filter(p => this.podeGerenciarPerfil(p.value));
       return;
     }
 
@@ -532,7 +534,7 @@ export class UsuariosComponent implements OnInit {
     }
 
     // Admin pode ver/alterar todos os módulos
-    if (logado.perfil === 'admin') {
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') {
       this.modulos = [...this.todosModulos];
       return;
     }
@@ -551,7 +553,7 @@ export class UsuariosComponent implements OnInit {
   ): any {
     const logado = this.auth.usuario;
 
-    if (!logado || logado.perfil === 'admin') {
+    if (!logado || this.auth.globalAutorizado || logado.perfil === 'gestor') {
       return acessosNovos;
     }
 
@@ -599,13 +601,13 @@ export class UsuariosComponent implements OnInit {
     if (!logado) return false;
 
     // Admin vê todos
-    if (logado.perfil === 'admin') return true;
+    if (this.auth.globalAutorizado || logado.perfil === 'gestor') return usuario.idSetor === this.contexto.idSetor && this.podeGerenciarPerfil(usuario.perfil);
 
     // Só admin vê usuários admin
     if (usuario.perfil === 'admin') return false;
 
     // Demais veem usuários do próprio setor
-    return usuario.idSetor === logado.idSetor;
+    return this.podeGerenciarPerfil(usuario.perfil) && this.auth.temAcessoAoRegistro(usuario);
   }
 
   // podeEditarUsuario(usuario: any): boolean {
@@ -634,7 +636,7 @@ export class UsuariosComponent implements OnInit {
     if (!logado) return false;
     if (!this.liberaEditar) return false;
 
-    if (logado.perfil === 'admin') return true;
+    if (!this.podeVerUsuario(usuario)) return false;
 
     if (!this.podeGerenciarPerfil(usuario.perfil)) return false;
 
@@ -649,11 +651,11 @@ export class UsuariosComponent implements OnInit {
 
     const usuarioLogado = this.auth.usuario;
 
-    let idSetorFinal = this.dadosForms.value.idSetor || '';
+    const idSetorFinal = this.contexto.idSetor || '';
+    if (!idSetorFinal || !this.contexto.podeEntrar(idSetorFinal)) { this.carregando = false; return; }
     let idComumFinal = this.dadosForms.value.idComum || '';
 
-    if (usuarioLogado?.perfil !== 'admin') {
-      idSetorFinal = usuarioLogado?.idSetor || '';
+    if (!this.auth.globalAutorizado) {
 
       if (
         usuarioLogado?.perfil === 'encarregado' ||
@@ -710,7 +712,7 @@ export class UsuariosComponent implements OnInit {
   }
 
   async salvar(): Promise<void> {
-    if (!this.dadosParaEditar?.uid) return;
+    if (!this.dadosParaEditar?.uid || !this.podeEditarUsuario(this.dadosParaEditar) || !this.podeGerenciarPerfil(this.dadosForms.getRawValue().perfil)) return;
 
     const mensagem = `Deseja realmente alterar o acesso do usuários ${this.dadosParaEditar.nome}?`;
     // if (!confirmarAcao(mensagem)) return;
@@ -718,6 +720,7 @@ export class UsuariosComponent implements OnInit {
 
     // const dadosAtualizados = this.dadosForms.value;
     const dadosAtualizados = this.dadosForms.getRawValue();
+    dadosAtualizados.idSetor = this.contexto.idSetor;
 
     // dadosAtualizados.acessos = this.limitarAcessosPeloUsuarioLogado(
     //   dadosAtualizados.acessos,

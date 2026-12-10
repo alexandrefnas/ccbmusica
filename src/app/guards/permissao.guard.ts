@@ -4,7 +4,8 @@ import {
   CanActivate,
   Router,
 } from '@angular/router';
-import { from, map, of, switchMap, take } from 'rxjs';
+import { combineLatest, from, map, of, switchMap, take } from 'rxjs';
+import { GestaoGlobalService } from '../services/gestao-global.service';
 import { Acessos, AuthService, PermissoesCRUD } from '../services/auth.service';
 
 @Injectable({ providedIn: 'root' })
@@ -12,6 +13,7 @@ export class PermissaoGuard implements CanActivate {
   constructor(
     private auth: AuthService,
     private router: Router,
+    private gestao: GestaoGlobalService,
   ) { }
 
   canActivate(route: ActivatedRouteSnapshot) {
@@ -23,9 +25,9 @@ export class PermissaoGuard implements CanActivate {
           return of(this.router.parseUrl('/login'));
         }
 
-        return this.auth.currentUserData$.pipe(
+        return combineLatest([this.auth.currentUserData$, this.gestao.acesso$]).pipe(
           take(1),
-          map((usuario) => {
+          map(([usuario, acesso]) => {
             // console.log('ROTA:', route.routeConfig?.path);
             // console.log('TABELA:', tabela);
             // console.log('TIPO:', tipo);
@@ -35,7 +37,7 @@ export class PermissaoGuard implements CanActivate {
               return this.router.parseUrl('/login');
             }
 
-            if (usuario.perfil === 'admin') {
+            if (acesso.global || usuario.perfil === 'gestor') {
               return true;
             }
 

@@ -33,6 +33,7 @@ import { TextComponent } from '../../../component/inputs/text/text.component';
 import { ButtonComponent } from '../../../component/button/button.component';
 import { DataComponent } from '../../../component/inputs/data/data.component';
 import { TableComponent } from '../../../component/table/table.component';
+import { ContextoSetorService } from '../../../services/contexto-setor.service';
 import { AlertService } from '../../../services/alert.service';
 import { Subscription } from 'rxjs';
 
@@ -57,6 +58,7 @@ export class SemestresComponent {
     private fb: FormBuilder,
     private firestoreService: FirestoreService,
     private auth: AuthService,
+    private contexto: ContextoSetorService,
     private snackBar: MatSnackBar,
     private alertService: AlertService,
   ) {
@@ -199,7 +201,7 @@ export class SemestresComponent {
   //#endregion FIM TABELA
 
   usuarioEhAdmin(): boolean {
-    return this.auth.usuario?.perfil === 'admin';
+    return false;
   }
 
   permissao(tipo: keyof PermissoesCRUD): boolean {
@@ -210,36 +212,12 @@ export class SemestresComponent {
     const usuario = this.auth.usuario;
     this.carregarCriterios();
 
-    // SOMENTE ADMIN
-    if (usuario?.perfil === 'admin') {
-      this.firestoreService.getSetor().subscribe((setores) => {
-        this.listaSetor = setores
-          .map((s) => ({
-            value: s.id!,
-            label: s.nomeSetor,
-          }))
-          .sort((a, b) => a.label.localeCompare(b.label));
-      });
-
-      this.escutarMudancaSetor();
-    }
 
     this.firestoreService.getIgrejas().subscribe((lista: Igrejas[]) => {
-      // ADMIN
-      if (usuario?.perfil === 'admin') {
-        this.listaIgrejaTodas = lista.map((l) => ({
-          value: l.id!,
-          label: l.nomeCongregacao?.toUpperCase() || '',
-          idSetor: l.idSetor,
-        }));
-        this.listaIgreja = [];
-
-        return;
-      }
 
       // DEMAIS PERFIS
       const igrejasFiltradas = lista.filter((igreja) =>
-        this.auth.temAcessoAoRegistro({
+        igreja.idSetor === this.contexto.idSetor && this.auth.temAcessoAoRegistro({
           idSetor: igreja.idSetor,
           idComum: igreja.id,
         }),
@@ -455,10 +433,7 @@ export class SemestresComponent {
     this.firestoreService.getSemestres().subscribe((lista: GrupoExames[]) => {
       const usuario = this.auth.usuario;
 
-      const listaPermitida =
-        usuario?.perfil === 'admin'
-          ? lista
-          : lista.filter((item) => item.idSetor === usuario?.idSetor);
+      const listaPermitida = lista.filter((item) => item.idSetor === this.contexto.idSetor);
 
       this.dados = listaPermitida.map((item) => {
         const comum =
@@ -514,10 +489,7 @@ export class SemestresComponent {
   // Cada consulta do grupo usa o setor ativo. Nunca consultar a colecao inteira
   // para depois filtrar no navegador: as regras do Firestore nao sao filtros.
   private get setorAtualGrupo(): string {
-    const usuario = this.auth.usuario;
-    return usuario?.perfil === 'admin'
-      ? String(this.getControl('idSetor').value || '')
-      : String(usuario?.idSetor || '');
+    return this.contexto.idSetor || '';
   }
 
   carregarCriterios(): void {
@@ -647,31 +619,9 @@ export class SemestresComponent {
     this.criteriosSubscription?.unsubscribe();
   }
 
-  escutarMudancaSetor(): void {
-    this.getControl('idSetor').valueChanges.subscribe((idSetor) => {
-      if (this.auth.usuario?.perfil !== 'admin') return;
-
-      this.listaIgreja = this.listaIgrejaTodas
-        .filter((i) => i.idSetor === idSetor)
-        .sort((a, b) => a.label.localeCompare(b.label));
-
-      this.dadosForms.patchValue(
-        {
-          idComum: '',
-          criteriosSelecionados: [],
-        },
-        { emitEvent: false },
-      );
-      this.criteriosSelecionados = [];
-      this.pesquisaCriterios = '';
-      this.cadastroRapidoAberto = false;
-      this.carregarCriterios();
-    });
-  }
 
   escutarMudancaIgreja(): void {
     this.getControl('idComum').valueChanges.subscribe((idIgreja) => {
-      if (this.auth.usuario?.perfil === 'admin') return;
 
       const igrejaSelecionada = this.listaIgreja.find(
         (i) => i.value === idIgreja,
@@ -953,7 +903,7 @@ export class SemestresComponent {
     this.avaliacoesArray.clear();
     this.getControl('criteriosSelecionados').setValue([], { emitEvent: false });
     if (!this.usuarioEhAdmin()) {
-      this.getControl('idSetor').setValue(this.auth.usuario?.idSetor || '', {
+      this.getControl('idSetor').setValue(this.contexto.idSetor || '', {
         emitEvent: false,
       });
     }
@@ -1137,11 +1087,6 @@ export class SemestresComponent {
     );
     // Impede a mudança de setor em grupos existentes.
     this.getControl('idSetor').disable({ emitEvent: false });
-    if (this.usuarioEhAdmin()) {
-      this.listaIgreja = this.listaIgrejaTodas
-        .filter((comum) => comum.idSetor === item.idSetor)
-        .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
-    }
     this.cadastroRapidoAberto = false;
     this.nomeNovoCriterio = '';
     this.pesquisaCriterios = '';

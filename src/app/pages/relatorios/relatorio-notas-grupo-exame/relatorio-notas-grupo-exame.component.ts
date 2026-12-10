@@ -86,7 +86,7 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
   carregarGrupos(): void {
     this.firestoreService.getSemestres().subscribe((grupos) => {
       this.grupos =
-        this.auth.usuario?.perfil === 'admin'
+        this.auth.globalAutorizado
           ? grupos
           : grupos.filter((grupo) =>
               this.auth.temAcessoAoRegistro({
@@ -143,7 +143,7 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
       this.firestoreService.getIgrejas(),
     ]).subscribe(([exames, alunos, igrejas]) => {
       const alunosPermitidos =
-        this.auth.usuario?.perfil === 'admin'
+        this.auth.globalAutorizado
           ? alunos
           : alunos.filter((aluno) => this.auth.temAcessoAoRegistro(aluno));
 
