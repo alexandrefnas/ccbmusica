@@ -116,14 +116,14 @@ export class LeitorGabaritoComponent implements OnInit, OnDestroy {
    *
    * A proporção é aproximadamente a proporção de uma folha A4.
    */
-  private readonly larguraPadrao = 1000;
-  private readonly alturaPadrao = 1414;
+  private readonly larguraPadrao = 912;
+  private readonly alturaPadrao = 1072;
 
   /**
    * Posição dos centros dos marcadores após o warpPerspective.
    */
-  private readonly marcadorDestinoX = 30;
-  private readonly marcadorDestinoY = 25;
+  private readonly marcadorDestinoX = 32;
+  private readonly marcadorDestinoY = 32;
 
   private readonly larguraBuscaA4 = 900;
   private readonly alturaBuscaA4 = 1273;
@@ -257,6 +257,7 @@ modoAjusteMarcadores = false;
     }
 
     this.processando = true;
+    this.respostas = [];
     this.mensagem = 'Analisando gabarito...';
 
     let visual: any = null;
@@ -361,6 +362,7 @@ this.zoomMarcadores = 1;
 
   private async processarCanvas(): Promise<void> {
     this.processando = true;
+    this.respostas = [];
     this.mensagem = 'Analisando imagem...';
 
     let visual: any = null;
@@ -408,7 +410,7 @@ this.zoomMarcadores = 1;
       this.cv.circle(
         imagem,
         new this.cv.Point(Math.round(bolha.x), Math.round(bolha.y)),
-        Math.round(bolha.raio * 0.4),
+        Math.round(bolha.raio * 0.72),
         new this.cv.Scalar(255, 0, 0, 255),
         2,
       );
@@ -581,50 +583,42 @@ this.zoomMarcadores = 1;
 
   private prepararImagem(): ImagensProcessadas {
     const origem = this.cv.imread(this.canvasRef.nativeElement);
-
     let corrigida: any = null;
-
     const cinza = new this.cv.Mat();
-    const suavizada = new this.cv.Mat();
+    const fundo = new this.cv.Mat();
     const binaria = new this.cv.Mat();
-
     try {
-      // corrigida =
-      //   this.corrigirPerspectivaPorMarcadores(
-      //     origem,
-      //   );
-
       this.usouCorrecaoPerspectiva = false;
-
       corrigida = this.corrigirPerspectivaPorMarcadores(origem);
-
-      this.usouCorrecaoPerspectiva = true;
-
       this.coordenadasBolhas = this.gerarCoordenadasIniciais();
-
       this.cv.cvtColor(corrigida, cinza, this.cv.COLOR_RGBA2GRAY);
-
-      this.cv.GaussianBlur(cinza, suavizada, new this.cv.Size(3, 3), 0);
-
-      this.cv.adaptiveThreshold(
-        suavizada,
-        binaria,
-        255,
-        this.cv.ADAPTIVE_THRESH_GAUSSIAN_C,
-        this.cv.THRESH_BINARY_INV,
-        41,
-        16,
-      );
-
-      return {
-        visual: corrigida.clone(),
-        binaria: binaria.clone(),
-      };
+      this.cv.GaussianBlur(cinza, fundo, new this.cv.Size(0, 0), 21);
+      binaria.create(cinza.rows, cinza.cols, this.cv.CV_8UC1);
+      const pixels = cinza.data;
+      const referencia = fundo.data;
+      const saida = binaria.data;
+      for (let i = 0; i < pixels.length; i++) {
+        saida[i] = pixels[i] < referencia[i] * 0.75 ? 255 : 0;
+      }
+      // A distribuição assimétrica das bolhas permite rejeitar inversões.
+      // Proteção experimental: uma imagem ambígua deve ser recapturada.
+      const alinhamento = (invertido: boolean) => this.coordenadasBolhas.reduce((soma, b) => {
+        const x = invertido ? this.larguraPadrao - b.x : b.x;
+        const y = invertido ? this.alturaPadrao - b.y : b.y;
+        return soma + this.medirRegiaoOMR(binaria, x, y, b.raio * 0.85, b.raio * 1.1);
+      }, 0) / this.coordenadasBolhas.length;
+      const normal = alinhamento(false);
+      const invertido = alinhamento(true);
+      if (normal < 0.16 || normal - invertido < 0.06) {
+        throw new Error('Alinhamento ou orientação do cartão não confirmados. Posicione o cartão na vertical, com a questão 1 no alto à esquerda, e tente novamente.');
+      }
+      this.usouCorrecaoPerspectiva = true;
+      return { visual: corrigida.clone(), binaria: binaria.clone() };
     } finally {
       origem.delete();
       corrigida?.delete();
       cinza.delete();
-      suavizada.delete();
+      fundo.delete();
       binaria.delete();
     }
   }
@@ -1397,57 +1391,46 @@ aoPressionarTecla(
     inferiorEsquerdo: PontoMarcador;
     inferiorDireito: PontoMarcador;
   } | null {
-    /*
-     * Primeira tentativa:
-     * usa o método rápido que já funcionava quando a folha
-     * está próxima das bordas da fotografia.
-     *
-     * Essa etapa trabalha apenas em pequenas regiões dos cantos.
-     */
-    const marcadoresProximos =
-      this.localizarMarcadoresProximosDasBordas(origem);
-
-    if (marcadoresProximos) {
-      this.ultimosMarcadores = marcadoresProximos;
-
-      if (this.debugLeitor) {
-        console.log(
-          'Marcadores encontrados pela busca rápida.',
-          marcadoresProximos,
-        );
+    const cinza = new this.cv.Mat();
+    const binaria = new this.cv.Mat();
+    const contornos = new this.cv.MatVector();
+    const hierarquia = new this.cv.Mat();
+    const candidatos: PontoMarcador[] = [];
+    try {
+      this.cv.cvtColor(origem, cinza, this.cv.COLOR_RGBA2GRAY);
+      this.cv.threshold(cinza, binaria, 0, 255, this.cv.THRESH_BINARY_INV + this.cv.THRESH_OTSU);
+      this.cv.findContours(binaria, contornos, hierarquia, this.cv.RETR_EXTERNAL, this.cv.CHAIN_APPROX_SIMPLE);
+      const menorDimensao = Math.min(origem.cols, origem.rows);
+      for (let i = 0; i < contornos.size(); i++) {
+        const contorno = contornos.get(i);
+        try {
+          const r = this.cv.boundingRect(contorno);
+          const area = r.width * r.height;
+          const proporcao = r.width / r.height;
+          if (Math.min(r.width, r.height) < 10 || Math.max(r.width, r.height) >= menorDimensao * 0.08 ||
+              proporcao <= 0.7 || proporcao >= 1.4 || this.cv.contourArea(contorno) / area <= 0.78) continue;
+          candidatos.push({ x: r.x + r.width / 2, y: r.y + r.height / 2, area });
+        } finally { contorno.delete(); }
       }
-
-      return marcadoresProximos;
+      if (candidatos.length < 4) return null;
+      const extremo = (valor: (p: PontoMarcador) => number, maximo: boolean) => candidatos.reduce((a, b) =>
+        (maximo ? valor(b) > valor(a) : valor(b) < valor(a)) ? b : a);
+      const se = extremo(p => p.x + p.y, false);
+      const sd = extremo(p => p.x - p.y, true);
+      const ie = extremo(p => p.x - p.y, false);
+      const id = extremo(p => p.x + p.y, true);
+      if (new Set([se, sd, ie, id]).size !== 4) return null;
+      const distancia = (a: PontoMarcador, b: PontoMarcador) => Math.hypot(a.x-b.x, a.y-b.y);
+      const largura = (distancia(se, sd) + distancia(ie, id)) / 2;
+      const altura = (distancia(se, ie) + distancia(sd, id)) / 2;
+      const areas = [se.area, sd.area, ie.area, id.area];
+      if (largura < 150 || altura < 150 || largura / altura < 0.55 || largura / altura > 1.15 ||
+          Math.max(...areas) / Math.min(...areas) > 3 ||
+          !(se.x < sd.x && ie.x < id.x && se.y < ie.y && sd.y < id.y)) return null;
+      return { superiorEsquerdo: se, superiorDireito: sd, inferiorEsquerdo: ie, inferiorDireito: id };
+    } finally {
+      cinza.delete(); binaria.delete(); contornos.delete(); hierarquia.delete();
     }
-
-    /*
-     * Segunda tentativa:
-     * somente quando a folha estiver afastada das bordas,
-     * procura os quadrados na imagem inteira.
-     *
-     * Usa a imagem original, sem redução, preservando
-     * a sensibilidade que já estava funcionando.
-     */
-    if (this.debugLeitor) {
-      console.warn('Busca rápida falhou. Iniciando busca global.');
-    }
-
-    const marcadoresGlobais = this.localizarMarcadoresNaImagemReduzida(origem);
-
-    if (!marcadoresGlobais) {
-      return null;
-    }
-
-    this.ultimosMarcadores = marcadoresGlobais;
-
-    if (this.debugLeitor) {
-      console.log(
-        'Marcadores encontrados pela busca global.',
-        marcadoresGlobais,
-      );
-    }
-
-    return marcadoresGlobais;
   }
 
   private localizarMarcadoresProximosDasBordas(origem: any): {
@@ -2725,230 +2708,208 @@ aoPressionarTecla(
   }
 
   private calcularPreenchimento(imagem: any, bolha: CoordenadaBolha): number {
-    const raioInterno = Math.max(Math.round(bolha.raio * 0.4), 3);
+    return this.medirRegiaoOMR(imagem, bolha.x, bolha.y, 0, bolha.raio * 0.72);
+  }
 
-    const inicioX = Math.max(Math.round(bolha.x - raioInterno), 0);
-
-    const inicioY = Math.max(Math.round(bolha.y - raioInterno), 0);
-
-    const fimX = Math.min(Math.round(bolha.x + raioInterno), imagem.cols);
-
-    const fimY = Math.min(Math.round(bolha.y + raioInterno), imagem.rows);
-
-    const largura = fimX - inicioX;
-    const altura = fimY - inicioY;
-
-    if (largura <= 0 || altura <= 0) {
-      return 0;
+  private medirRegiaoOMR(imagem: any, x: number, y: number, interno: number, externo: number): number {
+    const dados: Uint8Array = imagem.data;
+    let escuros = 0;
+    let total = 0;
+    for (let py = Math.max(0, Math.floor(y - externo)); py <= Math.min(imagem.rows - 1, Math.ceil(y + externo)); py++) {
+      for (let px = Math.max(0, Math.floor(x - externo)); px <= Math.min(imagem.cols - 1, Math.ceil(x + externo)); px++) {
+        const d = (px-x)**2 + (py-y)**2;
+        if (d < interno**2 || d > externo**2) continue;
+        total++;
+        if (dados[py * imagem.cols + px] !== 0) escuros++;
+      }
     }
-
-    const area = imagem.roi(
-      new this.cv.Rect(inicioX, inicioY, largura, altura),
-    );
-
-    const mascara = this.cv.Mat.zeros(altura, largura, this.cv.CV_8UC1);
-
-    const areaMascarada = new this.cv.Mat();
-
-    try {
-      /*
-       * Primeiro desenha o círculo.
-       */
-      this.cv.circle(
-        mascara,
-        new this.cv.Point(Math.round(largura / 2), Math.round(altura / 2)),
-        raioInterno,
-        new this.cv.Scalar(255),
-        -1,
-      );
-
-      /*
-       * Depois aplica a máscara.
-       */
-      this.cv.bitwise_and(area, area, areaMascarada, mascara);
-
-      const pixelsMarcados = this.cv.countNonZero(areaMascarada);
-
-      const pixelsPossiveis = Math.PI * raioInterno * raioInterno;
-
-      return Number((pixelsMarcados / pixelsPossiveis).toFixed(4));
-    } finally {
-      area.delete();
-      mascara.delete();
-      areaMascarada.delete();
-    }
+    return total ? escuros / total : 0;
   }
 
   private classificarQuestao(
     questao: number,
     preenchimentos: Record<Alternativa, number>,
   ): RespostaLida {
-    const ordenadas = (
-      Object.entries(preenchimentos) as [Alternativa, number][]
-    ).sort((a, b) => b[1] - a[1]);
-
-    const [primeira, segunda] = ordenadas;
-
-    const maiorValor = primeira[1];
-    const segundoValor = segunda[1];
-    const diferenca = maiorValor - segundoValor;
-
-    /*
-     * Pelas leituras atuais:
-     *
-     * bolhas vazias: aproximadamente 0.19 até 0.38
-     * bolhas marcadas: aproximadamente 0.74 até 0.86
-     */
-    const preenchimentoMinimo = 0.4;
-
-    /*
-     * Duas alternativas só serão consideradas realmente marcadas
-     * quando ambas tiverem preenchimento alto.
-     */
-    const preenchimentoMultiplo = 0.5;
-
-    /*
-     * Diferença mínima para considerar uma alternativa predominante.
-     */
-    const diferencaMarcada = 0.15;
-
-    /*
-     * Duas bolhas com valores altos e próximos indicam marcação dupla.
-     */
-    const diferencaMultipla = 0.12;
-
-    /*
-     * Nenhuma bolha possui preenchimento suficiente.
-     */
-    if (maiorValor < preenchimentoMinimo) {
-      return {
-        questao,
-        resposta: null,
-        status: 'em-branco',
-        preenchimentos,
-      };
-    }
-
-    /*
-     * Duas alternativas realmente preenchidas.
-     */
-    if (
-      maiorValor >= preenchimentoMultiplo &&
-      segundoValor >= preenchimentoMultiplo &&
-      diferenca < diferencaMultipla
-    ) {
-      return {
-        questao,
-        resposta: null,
-        status: 'multipla',
-        preenchimentos,
-      };
-    }
-
-    /*
-     * Existe preenchimento alto, mas não há diferença suficiente
-     * entre a primeira e a segunda.
-     */
-    if (diferenca < diferencaMarcada) {
-      return {
-        questao,
-        resposta: primeira[0],
-        status: 'duvidosa',
-        preenchimentos,
-      };
-    }
-
-    return {
-      questao,
-      resposta: primeira[0],
-      status: 'marcada',
-      preenchimentos,
-    };
+    const valores = Object.entries(preenchimentos) as [Alternativa, number][];
+    const marcadas = valores.filter(([, valor]) => valor >= 0.70);
+    const duvidosas = valores.filter(([, valor]) => valor > 0.35 && valor < 0.70);
+    if (marcadas.length >= 2) return { questao, resposta: null, status: 'multipla', preenchimentos };
+    if (duvidosas.length) return { questao, resposta: null, status: 'duvidosa', preenchimentos };
+    if (marcadas.length === 1) return { questao, resposta: marcadas[0][0], status: 'marcada', preenchimentos };
+    return { questao, resposta: null, status: 'em-branco', preenchimentos };
   }
 
   private gerarCoordenadasIniciais(): CoordenadaBolha[] {
-    const coordenadas: CoordenadaBolha[] = [];
-
-    const alternativas: Alternativa[] = ['A', 'B', 'C', 'D'];
-
-    /*
-     * Coordenadas calibradas na imagem já corrigida
-     * pelo warpPerspective para 1000 × 1414.
-     *
-     * Questões 1 até 20.
-     */
-    const colunaEsquerdaX = [
-      139, // A
-      202, // B
-      263, // C
-      324, // D
+    // MSA-40-OMR-v2: coordenadas extraídas diretamente do PDF aprovado.
+    const bolhas: { questao: number; alternativa: Alternativa; x: number; y: number; raioX: number; raioY: number }[] = [
+      { questao: 1, alternativa: 'A', x: 0.110086, y: 0.041711, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 1, alternativa: 'B', x: 0.192675, y: 0.041711, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 1, alternativa: 'C', x: 0.276837, y: 0.041711, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 1, alternativa: 'D', x: 0.358640, y: 0.041711, raioX: 0.023125, raioY: 0.019441 },
+      { questao: 2, alternativa: 'A', x: 0.110086, y: 0.089983, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 2, alternativa: 'B', x: 0.192675, y: 0.088660, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 2, alternativa: 'C', x: 0.275264, y: 0.089983, raioX: 0.020293, raioY: 0.017061 },
+      { questao: 2, alternativa: 'D', x: 0.358640, y: 0.089983, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 3, alternativa: 'A', x: 0.110086, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 3, alternativa: 'B', x: 0.192675, y: 0.137593, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 3, alternativa: 'C', x: 0.276051, y: 0.137593, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 3, alternativa: 'D', x: 0.358640, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 4, alternativa: 'A', x: 0.110086, y: 0.185204, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 4, alternativa: 'B', x: 0.192675, y: 0.184543, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 4, alternativa: 'C', x: 0.276051, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 4, alternativa: 'D', x: 0.357066, y: 0.185204, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 5, alternativa: 'A', x: 0.110086, y: 0.233476, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 5, alternativa: 'B', x: 0.192675, y: 0.233476, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 5, alternativa: 'C', x: 0.274477, y: 0.233476, raioX: 0.021080, raioY: 0.017722 },
+      { questao: 5, alternativa: 'D', x: 0.360213, y: 0.232815, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 6, alternativa: 'A', x: 0.110086, y: 0.281087, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 6, alternativa: 'B', x: 0.192675, y: 0.281748, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 6, alternativa: 'C', x: 0.276051, y: 0.281748, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 6, alternativa: 'D', x: 0.357853, y: 0.281748, raioX: 0.023125, raioY: 0.019441 },
+      { questao: 7, alternativa: 'A', x: 0.110872, y: 0.331343, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 7, alternativa: 'B', x: 0.192675, y: 0.330020, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 7, alternativa: 'C', x: 0.276051, y: 0.330020, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 7, alternativa: 'D', x: 0.358640, y: 0.330020, raioX: 0.023125, raioY: 0.019441 },
+      { questao: 8, alternativa: 'A', x: 0.110086, y: 0.376970, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 8, alternativa: 'B', x: 0.194248, y: 0.376970, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 8, alternativa: 'C', x: 0.275264, y: 0.376970, raioX: 0.020293, raioY: 0.017061 },
+      { questao: 8, alternativa: 'D', x: 0.357066, y: 0.376970, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 9, alternativa: 'A', x: 0.110086, y: 0.424581, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 9, alternativa: 'B', x: 0.192675, y: 0.424581, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 9, alternativa: 'C', x: 0.277624, y: 0.424581, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 9, alternativa: 'D', x: 0.357853, y: 0.424581, raioX: 0.023125, raioY: 0.019441 },
+      { questao: 10, alternativa: 'A', x: 0.110086, y: 0.472192, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 10, alternativa: 'B', x: 0.192675, y: 0.472192, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 10, alternativa: 'C', x: 0.276051, y: 0.472192, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 10, alternativa: 'D', x: 0.358640, y: 0.472853, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 11, alternativa: 'A', x: 0.110086, y: 0.519802, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 11, alternativa: 'B', x: 0.192675, y: 0.520464, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 11, alternativa: 'C', x: 0.276051, y: 0.520464, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 11, alternativa: 'D', x: 0.357853, y: 0.519802, raioX: 0.023046, raioY: 0.019375 },
+      { questao: 12, alternativa: 'A', x: 0.110086, y: 0.568074, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 12, alternativa: 'B', x: 0.192675, y: 0.568074, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 12, alternativa: 'C', x: 0.276051, y: 0.568074, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 12, alternativa: 'D', x: 0.358640, y: 0.567413, raioX: 0.022810, raioY: 0.019177 },
+      { questao: 13, alternativa: 'A', x: 0.110086, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 13, alternativa: 'B', x: 0.192675, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 13, alternativa: 'C', x: 0.274477, y: 0.615024, raioX: 0.021080, raioY: 0.017722 },
+      { questao: 13, alternativa: 'D', x: 0.360213, y: 0.615024, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 14, alternativa: 'A', x: 0.110086, y: 0.663296, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 14, alternativa: 'B', x: 0.192675, y: 0.663296, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 14, alternativa: 'C', x: 0.277624, y: 0.663957, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 14, alternativa: 'D', x: 0.359426, y: 0.661974, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 15, alternativa: 'A', x: 0.110086, y: 0.710907, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 15, alternativa: 'B', x: 0.192675, y: 0.711568, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 15, alternativa: 'C', x: 0.277624, y: 0.710907, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 15, alternativa: 'D', x: 0.358640, y: 0.712891, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 16, alternativa: 'A', x: 0.110872, y: 0.761163, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 16, alternativa: 'B', x: 0.192675, y: 0.759840, raioX: 0.022417, raioY: 0.018846 },
+      { questao: 16, alternativa: 'C', x: 0.275264, y: 0.759840, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 16, alternativa: 'D', x: 0.358640, y: 0.759840, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 17, alternativa: 'A', x: 0.110086, y: 0.807451, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 17, alternativa: 'B', x: 0.192675, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 17, alternativa: 'C', x: 0.277624, y: 0.808112, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 17, alternativa: 'D', x: 0.358640, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 18, alternativa: 'A', x: 0.110872, y: 0.856384, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 18, alternativa: 'B', x: 0.192675, y: 0.856384, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 18, alternativa: 'C', x: 0.276051, y: 0.857707, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 18, alternativa: 'D', x: 0.358640, y: 0.856384, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 19, alternativa: 'A', x: 0.110086, y: 0.903334, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 19, alternativa: 'B', x: 0.192675, y: 0.905979, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 19, alternativa: 'C', x: 0.276051, y: 0.905979, raioX: 0.021080, raioY: 0.017722 },
+      { questao: 19, alternativa: 'D', x: 0.358640, y: 0.905979, raioX: 0.021080, raioY: 0.017722 },
+      { questao: 20, alternativa: 'A', x: 0.110086, y: 0.952928, raioX: 0.020136, raioY: 0.016928 },
+      { questao: 20, alternativa: 'B', x: 0.194248, y: 0.952267, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 20, alternativa: 'C', x: 0.276051, y: 0.950945, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 20, alternativa: 'D', x: 0.357066, y: 0.952928, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 21, alternativa: 'A', x: 0.657533, y: 0.040388, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 21, alternativa: 'B', x: 0.741695, y: 0.041049, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 21, alternativa: 'C', x: 0.823498, y: 0.041711, raioX: 0.020451, raioY: 0.017193 },
+      { questao: 21, alternativa: 'D', x: 0.906087, y: 0.042372, raioX: 0.023046, raioY: 0.019375 },
+      { questao: 22, alternativa: 'A', x: 0.658320, y: 0.089983, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 22, alternativa: 'B', x: 0.740122, y: 0.090644, raioX: 0.023046, raioY: 0.019375 },
+      { questao: 22, alternativa: 'C', x: 0.823498, y: 0.088660, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 22, alternativa: 'D', x: 0.904514, y: 0.089983, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 23, alternativa: 'A', x: 0.657533, y: 0.137593, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 23, alternativa: 'B', x: 0.740122, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 23, alternativa: 'C', x: 0.823498, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 23, alternativa: 'D', x: 0.906087, y: 0.138916, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 24, alternativa: 'A', x: 0.657533, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 24, alternativa: 'B', x: 0.740122, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 24, alternativa: 'C', x: 0.823498, y: 0.185204, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 24, alternativa: 'D', x: 0.906087, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 25, alternativa: 'A', x: 0.658320, y: 0.233476, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 25, alternativa: 'B', x: 0.740122, y: 0.233476, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 25, alternativa: 'C', x: 0.823498, y: 0.233476, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 25, alternativa: 'D', x: 0.906874, y: 0.233476, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 26, alternativa: 'A', x: 0.655960, y: 0.281748, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 26, alternativa: 'B', x: 0.740122, y: 0.283071, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 26, alternativa: 'C', x: 0.823498, y: 0.283071, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 26, alternativa: 'D', x: 0.904514, y: 0.281748, raioX: 0.021473, raioY: 0.018052 },
+      { questao: 27, alternativa: 'A', x: 0.657533, y: 0.331343, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 27, alternativa: 'B', x: 0.741695, y: 0.330682, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 27, alternativa: 'C', x: 0.823498, y: 0.330020, raioX: 0.020451, raioY: 0.017193 },
+      { questao: 27, alternativa: 'D', x: 0.906087, y: 0.330020, raioX: 0.019743, raioY: 0.016598 },
+      { questao: 28, alternativa: 'A', x: 0.657533, y: 0.376970, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 28, alternativa: 'B', x: 0.740122, y: 0.376970, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 28, alternativa: 'C', x: 0.823498, y: 0.376970, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 28, alternativa: 'D', x: 0.906087, y: 0.375647, raioX: 0.022024, raioY: 0.018515 },
+      { questao: 29, alternativa: 'A', x: 0.657533, y: 0.424581, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 29, alternativa: 'B', x: 0.740122, y: 0.424581, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 29, alternativa: 'C', x: 0.823498, y: 0.424581, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 29, alternativa: 'D', x: 0.906087, y: 0.424581, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 30, alternativa: 'A', x: 0.657533, y: 0.472192, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 30, alternativa: 'B', x: 0.740122, y: 0.472853, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 30, alternativa: 'C', x: 0.823498, y: 0.472853, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 30, alternativa: 'D', x: 0.906087, y: 0.472192, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 31, alternativa: 'A', x: 0.656747, y: 0.518480, raioX: 0.020923, raioY: 0.017590 },
+      { questao: 31, alternativa: 'B', x: 0.739336, y: 0.520464, raioX: 0.023046, raioY: 0.019375 },
+      { questao: 31, alternativa: 'C', x: 0.823498, y: 0.520464, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 31, alternativa: 'D', x: 0.906874, y: 0.520464, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 32, alternativa: 'A', x: 0.657533, y: 0.569397, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 32, alternativa: 'B', x: 0.741695, y: 0.567413, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 32, alternativa: 'C', x: 0.823498, y: 0.568074, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 32, alternativa: 'D', x: 0.906874, y: 0.568074, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 33, alternativa: 'A', x: 0.656747, y: 0.615685, raioX: 0.020923, raioY: 0.017590 },
+      { questao: 33, alternativa: 'B', x: 0.741695, y: 0.615024, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 33, alternativa: 'C', x: 0.823498, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 33, alternativa: 'D', x: 0.906874, y: 0.615685, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 34, alternativa: 'A', x: 0.658320, y: 0.663296, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 34, alternativa: 'B', x: 0.741695, y: 0.663296, raioX: 0.021080, raioY: 0.017722 },
+      { questao: 34, alternativa: 'C', x: 0.823498, y: 0.663296, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 34, alternativa: 'D', x: 0.906874, y: 0.663296, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 35, alternativa: 'A', x: 0.657533, y: 0.711568, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 35, alternativa: 'B', x: 0.740122, y: 0.712891, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 35, alternativa: 'C', x: 0.823498, y: 0.710907, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 35, alternativa: 'D', x: 0.906087, y: 0.711568, raioX: 0.022496, raioY: 0.018912 },
+      { questao: 36, alternativa: 'A', x: 0.658320, y: 0.758518, raioX: 0.021866, raioY: 0.018383 },
+      { questao: 36, alternativa: 'B', x: 0.739336, y: 0.760501, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 36, alternativa: 'C', x: 0.823498, y: 0.759179, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 36, alternativa: 'D', x: 0.906087, y: 0.759840, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 37, alternativa: 'A', x: 0.658320, y: 0.808112, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 37, alternativa: 'B', x: 0.740909, y: 0.808774, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 37, alternativa: 'C', x: 0.823498, y: 0.807451, raioX: 0.020215, raioY: 0.016994 },
+      { questao: 37, alternativa: 'D', x: 0.906087, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
+      { questao: 38, alternativa: 'A', x: 0.655960, y: 0.856384, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 38, alternativa: 'B', x: 0.738549, y: 0.855723, raioX: 0.021237, raioY: 0.017854 },
+      { questao: 38, alternativa: 'C', x: 0.825071, y: 0.855723, raioX: 0.021394, raioY: 0.017986 },
+      { questao: 38, alternativa: 'D', x: 0.906874, y: 0.857046, raioX: 0.022653, raioY: 0.019044 },
+      { questao: 39, alternativa: 'A', x: 0.658320, y: 0.905979, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 39, alternativa: 'B', x: 0.740909, y: 0.905318, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 39, alternativa: 'C', x: 0.823498, y: 0.903995, raioX: 0.022732, raioY: 0.019110 },
+      { questao: 39, alternativa: 'D', x: 0.906087, y: 0.903334, raioX: 0.021630, raioY: 0.018185 },
+      { questao: 40, alternativa: 'A', x: 0.657533, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 40, alternativa: 'B', x: 0.740122, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
+      { questao: 40, alternativa: 'C', x: 0.823498, y: 0.951606, raioX: 0.021316, raioY: 0.017920 },
+      { questao: 40, alternativa: 'D', x: 0.906087, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
     ];
-    // const colunaEsquerdaX = [
-    //   151, // A
-    //   211, // B
-    //   270, // C
-    //   330, // D
-    // ];
-
-    /*
-     * Questões 21 até 40.
-     */
-    const colunaDireitaX = [
-      547, // A
-      609, // B
-      670, // C
-      733, // D
-    ];
-    // const colunaDireitaX = [
-    //   563, // A
-    //   623, // B
-    //   683, // C
-    //   743, // D
-    // ];
-
-    /*
-     * Centro vertical da primeira linha:
-     * questões 1 e 21.
-     */
-    const primeiraLinhaY = 466;
-
-    /*
-     * Distância entre o centro de uma questão
-     * e o centro da questão seguinte.
-     */
-    const distanciaVertical = 41.8;
-
-    const raio = 45;
-
-    for (let questao = 1; questao <= 20; questao++) {
-      const y = primeiraLinhaY + (questao - 1) * distanciaVertical;
-
-      alternativas.forEach((alternativa, indice) => {
-        coordenadas.push({
-          questao,
-          alternativa,
-          x: colunaEsquerdaX[indice],
-          y,
-          raio,
-        });
-      });
-    }
-
-    for (let questao = 21; questao <= 40; questao++) {
-      const y = primeiraLinhaY + (questao - 21) * distanciaVertical;
-
-      alternativas.forEach((alternativa, indice) => {
-        coordenadas.push({
-          questao,
-          alternativa,
-          x: colunaDireitaX[indice],
-          y,
-          raio,
-        });
-      });
-    }
-
-    return coordenadas;
+    const largura = this.larguraPadrao - 2 * this.marcadorDestinoX;
+    const altura = this.alturaPadrao - 2 * this.marcadorDestinoY;
+    return bolhas.map(b => ({ questao: b.questao, alternativa: b.alternativa,
+      x: this.marcadorDestinoX + b.x * largura,
+      y: this.marcadorDestinoY + b.y * altura,
+      raio: Math.min(b.raioX * largura, b.raioY * altura),
+    }));
   }
 
   private carregarOpenCv(): Promise<void> {
