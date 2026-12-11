@@ -172,6 +172,7 @@ export class SemestresComponent {
     {
       label: '',
       descricao: 'Editar',
+      detalhe: 'Alterar a configuração do grupo.',
       classe: 'acao-editar bi bi-pencil',
       visivel: (item: GrupoExames) => this.liberaEditar && !item.concluido,
       callback: (item: GrupoExames) => this.editar(item),
@@ -179,6 +180,7 @@ export class SemestresComponent {
     {
       label: '',
       descricao: 'Concluir grupo',
+      detalhe: 'Encerrar o grupo de avaliações.',
       classe: 'acao-editar bi bi-check-square',
       visivel: (item: GrupoExames) => this.liberaEditar && !item.concluido,
       callback: (item: GrupoExames) => this.concluirGrupoExame(item),
@@ -186,6 +188,7 @@ export class SemestresComponent {
     {
       label: '',
       descricao: 'Reabrir grupo de avaliação',
+      detalhe: 'Reabrir um grupo concluído.',
       classe: 'acao-editar bi bi-arrow-counterclockwise',
       visivel: (item: GrupoExames) => item.concluido,
       callback: (item: GrupoExames) => this.reabrirGrupoExame(item),
@@ -193,6 +196,7 @@ export class SemestresComponent {
     {
       label: '',
       descricao: 'Excluir',
+      detalhe: 'Excluir o grupo mediante confirmação.',
       classe: 'acao-excluir bi bi-trash3',
       visivel: (item: GrupoExames) => this.liberaDeletar && !item.concluido,
       callback: (item: GrupoExames) => this.excluir(item),

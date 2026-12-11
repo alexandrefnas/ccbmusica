@@ -304,10 +304,55 @@ export class ExamesComponent implements OnInit {
 
   // dados: any[] = [];
 
+  private exameAcoesId: string | null = null;
+
+  get exameAcoes(): ExameTabela | null {
+    return (
+      this.dadosTodos.find(
+        (item) => !!this.exameAcoesId && item.id === this.exameAcoesId,
+      ) ?? null
+    );
+  }
+
+  acoesTabela = [
+    {
+      label: '⚙️',
+      descricao: 'Ações do candidato',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) =>
+        this.acoes.some((acao) => acao.visivel(item)),
+      callback: (item: ExameTabela) => {
+        this.exameAcoesId = item.id ?? null;
+      },
+    },
+  ];
+
+  fecharAcoes(): void {
+    this.exameAcoesId = null;
+  }
+
+  executarAcao(acao: (typeof this.acoes)[number]): void {
+    const item = this.exameAcoes;
+    if (!item || !acao.visivel(item)) return;
+    this.fecharAcoes();
+    acao.callback(item);
+  }
+
   acoes = [
+    {
+      label: '✓',
+      descricao: 'Aceitar Solicitação',
+      detalhe: 'Vincular este exame a um grupo de avaliação.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) =>
+        this.liberaCriar && this.podeSelecionarExame(item),
+      callback: (item: ExameTabela) => this.abrirAceiteEmLote(item),
+    },
+
     {
       label: '📝',
       descricao: 'Lançar nota manual',
+      detalhe: 'Registrar a nota da etapa atual.',
       classe: 'acao-editar',
       visivel: (item: ExameTabela) => this.podeLancarNota(item),
       callback: (item: ExameTabela) => this.lancarNota(item),
@@ -315,10 +360,57 @@ export class ExamesComponent implements OnInit {
     {
       label: '📄',
       descricao: 'Lançar nota pela ficha',
+      detalhe: 'Preencher os critérios da avaliação prática.',
       classe: 'acao-editar',
       visivel: (item: ExameTabela) =>
         this.podeLancarNota(item) && item.etapaAtualLabel === 'PARTE PRÁTICA',
       callback: (item: ExameTabela) => this.abrirFichaAvaliacao(item),
+    },
+{
+      label: '🔄',
+      descricao: 'Alterar Nota',
+      detalhe: 'Alterar uma nota já registrada.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) =>
+        this.liberaCriar &&
+        this.liberaEditar &&
+        item.status !== 'cancelado' &&
+        item.status !== 'solicitado' &&
+        !!item.etapas?.some(
+          (etapa) => etapa.nota !== null || etapa.notaRecuperacao !== null,
+        ),
+      callback: (item: ExameTabela) => this.alterarNota(item),
+    },
+    {
+      label: '✏️',
+      descricao: 'Editar Solicitação',
+      detalhe: 'Alterar os dados da solicitação de exame.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) =>
+        this.liberaCriar && this.liberaEditar && item.status !== 'cancelado',
+      callback: (item: ExameTabela) => this.editar(item),
+    },
+    {
+      label: '✕',
+      descricao: 'Cancelar Solicitação',
+      detalhe: 'Cancelar o exame informando o motivo.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) =>
+        this.liberaCriar &&
+        this.liberaEditar &&
+        item.status !== 'cancelado' &&
+        item.status !== 'aprovado' &&
+        item.status !== 'reprovado',
+      callback: (item: ExameTabela) => this.cancelarExame(item),
+    },
+    {
+      label: '🗑️',
+      descricao: 'Excluir Solicitação',
+      detalhe: 'Excluir a solicitação após confirmação.',
+      classe: 'acao-excluir',
+      visivel: (item: ExameTabela) =>
+        this.liberaCriar && this.liberaDeletar && item.status === 'solicitado',
+      callback: (item: ExameTabela) => this.excluir(item),
     },
   ];
 
@@ -877,7 +969,12 @@ export class ExamesComponent implements OnInit {
             exame.etapaAtual,
           );
 
-          const statusEfetivo = exameEstaAusente(exame, grupos.find(g => g.id === exame.idGrupoExame)) ? 'ausente' : exame.status;
+          const statusEfetivo = exameEstaAusente(
+            exame,
+            grupos.find((g) => g.id === exame.idGrupoExame),
+          )
+            ? 'ausente'
+            : exame.status;
           return {
             ...exame,
 
@@ -1323,15 +1420,14 @@ export class ExamesComponent implements OnInit {
 
   carregarGrupoExames(): void {
     this.firestoreService.getSemestres().subscribe((lista: GrupoExames[]) => {
-      const listaPermitida =
-        this.auth.globalAutorizado
-          ? lista
-          : lista.filter((item) =>
-              this.auth.temAcessoAoRegistro({
-                idSetor: item.idSetor,
-                idComum: item.idComum,
-              }),
-            );
+      const listaPermitida = this.auth.globalAutorizado
+        ? lista
+        : lista.filter((item) =>
+            this.auth.temAcessoAoRegistro({
+              idSetor: item.idSetor,
+              idComum: item.idComum,
+            }),
+          );
 
       this.gruposExames = listaPermitida.filter((g) => !g.concluido);
 
@@ -2424,6 +2520,10 @@ export class ExamesComponent implements OnInit {
     return this.liberaEditar && item.status === 'solicitado';
   };
 
+  get temExamesSelecionaveis(): boolean {
+    return this.dadosPaginados.some((item) => this.podeSelecionarExame(item));
+  }
+
   get podeAceitarSelecionados(): boolean {
     return (
       this.examesSelecionados.length > 0 &&
@@ -2432,101 +2532,23 @@ export class ExamesComponent implements OnInit {
     );
   }
 
-  get exameSelecionadoUnico(): ExameTabela | null {
-    return this.examesSelecionados.length === 1
-      ? this.examesSelecionados[0]
-      : null;
+  private exameAceiteIndividualId: string | null = null;
+
+  get examesParaAceite(): Exames[] {
+    return this.exameAceiteIndividualId
+      ? this.dadosTodos.filter(
+          (exame) => exame.id === this.exameAceiteIndividualId,
+        )
+      : this.examesSelecionados;
   }
 
-  get podeEditar(): boolean {
-    const item = this.exameSelecionadoUnico;
-
-    return !!(
-      item &&
-      !this.isMobile &&
-      this.liberaEditar &&
-      item.status !== 'cancelado'
-    );
-  }
-
-  // get podeAlterarNota(): boolean {
-  //   const item = this.exameSelecionadoUnico;
-
-  //   return !!(
-  //     item &&
-  //     !this.isMobile &&
-  //     this.liberaEditar &&
-  //     item.status !== 'cancelado' &&
-  //     item.status !== 'solicitado' &&
-  //     item.etapas?.some((e) => e.nota !== null)
-  //   );
-  // }
-
-  get podeAlterarNota(): boolean {
-    const item = this.exameSelecionadoUnico;
-
-    return !!(
-      item &&
-      !this.isMobile &&
-      this.liberaEditar &&
-      item.status !== 'cancelado' &&
-      item.status !== 'solicitado' &&
-      item.etapas?.some(
-        (etapa) => etapa.nota !== null || etapa.notaRecuperacao !== null,
-      )
-    );
-  }
-
-  get podeCancelar(): boolean {
-    const item = this.exameSelecionadoUnico;
-
-    return !!(
-      item &&
-      !this.isMobile &&
-      this.liberaEditar &&
-      item.status !== 'cancelado' &&
-      item.status !== 'aprovado' &&
-      item.status !== 'reprovado'
-    );
-  }
-
-  get podeExcluir(): boolean {
-    const item = this.exameSelecionadoUnico;
-
-    return !!(
-      item &&
-      !this.isMobile &&
-      this.liberaDeletar &&
-      item.status === 'solicitado'
-    );
-  }
-
-  editarSelecionado(): void {
-    if (this.exameSelecionadoUnico) {
-      this.editar(this.exameSelecionadoUnico);
-    }
-  }
-
-  alterarNotaSelecionado(): void {
-    if (this.exameSelecionadoUnico) {
-      this.alterarNota(this.exameSelecionadoUnico);
-    }
-  }
-
-  cancelarSelecionado(): void {
-    if (this.exameSelecionadoUnico) {
-      this.cancelarExame(this.exameSelecionadoUnico);
-    }
-  }
-
-  excluirSelecionado(): void {
-    if (this.exameSelecionadoUnico) {
-      this.excluir(this.exameSelecionadoUnico);
-    }
-  }
-
-  abrirAceiteEmLote(): void {
-    if (!this.podeAceitarSelecionados) {
+  abrirAceiteEmLote(item?: ExameTabela): void {
+    const selecao = item ? [item] : this.examesSelecionados;
+    if (
+      !selecao.length ||
+      !this.liberaEditar ||
+      !selecao.every((exame) => exame.status === 'solicitado')
+    ) {
       this.snackBar.open(
         'Selecione apenas solicitações com status SOLICITADO.',
         'Fechar',
@@ -2545,9 +2567,7 @@ export class ExamesComponent implements OnInit {
             idSetor: grupo.idSetor,
             idComum: grupo.idComum,
           }) &&
-          this.examesSelecionados.every((exame) =>
-            this.grupoCompativelComExame(grupo, exame),
-          ),
+          selecao.every((exame) => this.grupoCompativelComExame(grupo, exame)),
       )
       .map((g) => ({
         value: g.id!,
@@ -2563,17 +2583,32 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
+    this.exameAceiteIndividualId = item?.id ?? null;
     this.mostrarModalAceiteLote = true;
   }
 
   fecharModalAceiteLote(): void {
     this.mostrarModalAceiteLote = false;
+    this.exameAceiteIndividualId = null;
     this.listaGrupoExamesFiltrada = [];
     this.aceiteForm.reset();
     this.limparSelecaoExames();
   }
 
   async confirmarAceiteEmLote(): Promise<void> {
+    if (
+      !this.examesParaAceite.length ||
+      !this.liberaCriar ||
+      !this.liberaEditar ||
+      !this.examesParaAceite.every((exame) => exame.status === 'solicitado')
+    ) {
+      this.snackBar.open(
+        'Selecione apenas solicitações com status SOLICITADO.',
+        'Fechar',
+        { duration: 3000 },
+      );
+      return;
+    }
     if (!this.aceiteForm.valid) {
       this.aceiteForm.markAllAsTouched();
       return;
@@ -2590,7 +2625,7 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
-    const examesValidos = this.examesSelecionados.filter(
+    const examesValidos = this.examesParaAceite.filter(
       (exame) => this.criarEtapasPorGrupo(grupoSelecionado, exame).length > 0,
     );
 

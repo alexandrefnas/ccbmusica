@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { ModalComponent } from '../../modal/modal/modal.component';
 import {
   Component,
   Input,
@@ -11,7 +12,7 @@ import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'tcx-table',
-  imports: [CommonModule],
+  imports: [CommonModule, ModalComponent],
   templateUrl: './table.component.html',
   styleUrl: './table.component.css',
 })
@@ -21,6 +22,35 @@ export class TableComponent implements OnInit, OnChanges {
   @Input() filtros!: Observable<any[]>;
   @Input() mensagemVazio: string = '';
   @Input() mostrarAcoes: boolean = false;
+  @Input() acoesEmModal = false;
+  @Input() tituloModalAcoes = 'Ações';
+  @Input() campoIdentificacaoAcoes = '';
+  private itemAcoesId: string | null = null;
+
+  get itemAcoes(): any {
+    return this.acoesEmModal && this.mostrarAcoes && this.itemAcoesId !== null
+      ? (this.dados ?? []).find(item => item.id === this.itemAcoesId) ?? null
+      : null;
+  }
+
+  acoesDisponiveis(item: any) {
+    return this.acoesTabela.filter(acao => !acao.visivel || acao.visivel(item));
+  }
+
+  abrirAcoes(item: any): void {
+    if (item.id && this.acoesDisponiveis(item).length) this.itemAcoesId = item.id;
+  }
+
+  fecharAcoes(): void {
+    this.itemAcoesId = null;
+  }
+
+  executarAcao(acao: (typeof this.acoesTabela)[number]): void {
+    const item = this.itemAcoes;
+    if (!item || (acao.visivel && !acao.visivel(item))) return;
+    this.fecharAcoes();
+    acao.callback(item);
+  }
 
   // linhaSelecionadaId: string | null = null;
 
@@ -62,6 +92,7 @@ export class TableComponent implements OnInit, OnChanges {
 @Input() acoesTabela: {
   label: string | ((item: any) => string);
   descricao?: string | ((item: any) => string);
+  detalhe?: string | ((item: any) => string);
   // classe?: string;
 classe?: string | ((item: any) => string);
   callback: (item: any) => void | Promise<void>;
@@ -81,6 +112,7 @@ isFuncao(valor: any): valor is Function {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['dados'] && this.itemAcoesId !== null && !this.itemAcoes) this.fecharAcoes();
     if (changes['dados'] && this.colunaOrdenada) {
       this.aplicarOrdenacao();
     }

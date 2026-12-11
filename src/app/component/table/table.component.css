@@ -226,3 +226,16 @@ tr.linha-selecionada:hover td {
     /* font-weight: 600; */
   }
 }
+
+
+/* Modal de ações: habilitado somente nas telas que optarem pelo recurso. */
+.tabela-engrenagem { min-width: 36px; min-height: 36px; font-size: 18px; }
+.tabela-acoes-lista { display: grid; gap: 7px; width: 100%; min-width: 0; box-sizing: border-box; }
+.tabela-acoes-identificacao { padding: 4px 0 10px; border-bottom: 1px solid #dfe3e5; overflow-wrap: anywhere; }
+.tabela-acao { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid #d5dade; border-radius: 7px; background: #fafbfa; color: #343a36; cursor: pointer; font: inherit; box-sizing: border-box; }
+.tabela-acao:hover, .tabela-acao:focus-visible { background: #edf3eb; border-color: #789d6f; }
+.tabela-acao > span:last-child { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.tabela-acao small { color: #626862; font-size: 12px; }
+.tabela-acao-icone { flex: 0 0 28px; text-align: center; font-size: 18px; }
+.tabela-acao-excluir { color: #a52828; }
+.tabela-acoes-fechar { justify-self: end; min-height: 40px; padding: 8px 18px; border: 1px solid #d5dade; border-radius: 7px; background: #fff; color: #343a36; font: inherit; cursor: pointer; }

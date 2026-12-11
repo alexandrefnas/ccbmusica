@@ -63,6 +63,15 @@
           <!-- [ngStyle]="{ 'text-align': 'center', 'white-space': 'nowrap' }" -->
           <!-- [ngStyle]="getEstiloColuna('mostrarAcoes')" -->
           <div class="container__mostrar-acoes">
+            <ng-container *ngIf="acoesEmModal; else acoesInline">
+              <button type="button" class="buttons-stile tabela-engrenagem"
+                *ngIf="acoesDisponiveis(item).length"
+                [title]="tituloModalAcoes" [attr.aria-label]="tituloModalAcoes"
+                (click)="abrirAcoes(item); $event.stopPropagation()">
+                <i class="bi bi-gear" aria-hidden="true"></i>
+              </button>
+            </ng-container>
+            <ng-template #acoesInline>
             <ng-container *ngFor="let acao of acoesTabela">
               <div
                 class="mostrar-acoes__button"
@@ -88,9 +97,29 @@
                 </button>
               </div>
             </ng-container>
+            </ng-template>
           </div>
         </td>
       </tr>
     </tbody>
   </table>
 </div>
+
+<tcx-modal *ngIf="acoesEmModal" [title]="tituloModalAcoes"
+  [visible]="!!itemAcoes" (onClose)="fecharAcoes()">
+  <div class="tabela-acoes-lista" *ngIf="itemAcoes as item">
+    <div class="tabela-acoes-identificacao"><strong>{{ item[campoIdentificacaoAcoes] }}</strong></div>
+    <button type="button" class="tabela-acao"
+      *ngFor="let acao of acoesDisponiveis(item)"
+      [class.tabela-acao-excluir]="(isFuncao(acao.classe) ? acao.classe(item) : acao.classe || '').includes('acao-excluir')"
+      (click)="executarAcao(acao)">
+      <span class="tabela-acao-icone" aria-hidden="true">
+        <i [ngClass]="(isFuncao(acao.classe) ? acao.classe(item) : acao.classe || '').replace('acao-editar', '').replace('acao-excluir', '')"></i>
+        {{ isFuncao(acao.label) ? acao.label(item) : acao.label }}
+      </span>
+      <span><strong>{{ isFuncao(acao.descricao) ? acao.descricao(item) : acao.descricao }}</strong>
+        <small>{{ isFuncao(acao.detalhe) ? acao.detalhe(item) : acao.detalhe }}</small></span>
+    </button>
+    <button type="button" class="tabela-acoes-fechar" (click)="fecharAcoes()">Fechar</button>
+  </div>
+</tcx-modal>

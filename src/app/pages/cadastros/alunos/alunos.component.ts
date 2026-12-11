@@ -163,33 +163,37 @@ export class AlunosComponent implements OnInit {
     {
       label: '',
       descricao: 'Editar',
+      detalhe: 'Alterar os dados cadastrais do aluno.',
       classe: 'acao-editar bi bi-pencil',
       visivel: (item: any) => this.liberaEditar && !item.desativado,
       callback: (item: any) => this.editar(item),
     },
     {
       label: '',
-      descricao: (item: Candidatos) =>
-        item.desativado ? 'Ativar Candidato.' : 'Desativar Candidato.',
-      classe: (item: Candidatos) =>
-        item.desativado
-          ? 'bi bi-check-square acao-editar'
-          : 'bi bi-dash-circle acao-editar',
-      visivel: (item: Candidatos) => !this.isMobile && this.liberaEditar,
-      callback: (item: Candidatos) => this.statusCandidato(item),
-    },
-    {
-      label: '',
       descricao: 'Histórico',
+      detalhe: 'Consultar o histórico de avaliações.',
       classe: 'acao-editar bi bi-journal-text',
       visivel: (item: Candidatos) => this.liberaHistorico && !item.desativado,
       callback: (item: Candidatos) => this.abrirHistoricoAluno(item),
     },
     {
       label: '',
+      descricao: (item: Candidatos) =>
+        item.desativado ? 'Ativar Candidato.' : 'Desativar Candidato.',
+      detalhe: (item: Candidatos) => item.desativado ? 'Reativar o cadastro do aluno.' : 'Desativar o cadastro do aluno.',
+      classe: (item: Candidatos) =>
+        item.desativado
+          ? 'bi bi-check-square acao-editar'
+          : 'bi bi-dash-circle acao-editar',
+      visivel: (item: Candidatos) => this.liberaEditar,
+      callback: (item: Candidatos) => this.statusCandidato(item),
+    },
+    {
+      label: '',
       descricao: 'Excluir',
+      detalhe: 'Excluir o cadastro mediante confirmação.',
       classe: 'acao-excluir bi bi-trash3',
-      visivel: (item: any) => !this.isMobile && this.liberaDeletar,
+      visivel: (item: any) => this.liberaDeletar,
       callback: (item: any) => this.excluir(item),
     },
   ];

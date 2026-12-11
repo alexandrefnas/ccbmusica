@@ -8,27 +8,6 @@
       </div>
 
       <div class="button-container" *ngIf="liberaCriar">
-        <!-- <div class="button-container" *ngIf="liberaEditar"> -->
-        <button
-          class="buttons"
-          type="button"
-          title="Editar Solicitação."
-          *ngIf="podeEditar"
-          (click)="editarSelecionado()"
-        >
-          <i class="bi bi-pencil"></i>
-        </button>
-
-        <button
-          class="buttons"
-          type="button"
-          title="Alterar Nota."
-          *ngIf="podeAlterarNota"
-          (click)="alterarNotaSelecionado()"
-        >
-          <i class="bi bi-repeat"></i>
-        </button>
-
         <button
           class="buttons"
           type="button"
@@ -37,33 +16,6 @@
           (click)="abrirAceiteEmLote()"
         >
           <i class="bi bi-calendar-check"></i>
-        </button>
-        <!-- <button
-          class="buttons"
-          type="button"
-          title="Nova Solicitação."
-          (click)="buttonClick()"
-        >
-          <i class="bi bi-file-earmark-plus"></i> Novo
-        </button> -->
-        <button
-          class="buttons"
-          type="button"
-          title="Cancelar Solicitação."
-          *ngIf="podeCancelar"
-          (click)="cancelarSelecionado()"
-        >
-          <i class="bi bi-x-lg"></i>
-        </button>
-
-        <button
-          class="buttons"
-          type="button"
-          title="Excluir Solicitação."
-          *ngIf="podeExcluir"
-          (click)="excluirSelecionado()"
-        >
-          <i class="bi bi-trash"></i>
         </button>
         <button
           class="buttons"
@@ -132,12 +84,13 @@
         [colunasLabels]="tituloColunas"
         [dados]="dadosPaginados"
         [mostrarAcoes]="liberaAcoes"
-        [acoesTabela]="acoes"
+        [acoesTabela]="acoesTabela"
         [tamanhosColunas]="tamanhoColunas"
         [alinhamentosColunasTitulo]="alinhamentoColunaTitulo"
         [alinhamentosColunas]="alinhamentoColuna"
         [destacarLinhas]="regrasDestaque"
-        [permitirSelecao]="true"
+        [permitirSelecao]="liberaCriar && liberaEditar && temExamesSelecionaveis"
+        [podeSelecionar]="podeSelecionarExame"
         (selecionadosChange)="aoSelecionarExames($event)"
       />
     </div>
@@ -717,6 +670,28 @@
       </div>
     </div>
   }
+  <tcx-modal
+    [title]="'Ações do candidato'"
+    [visible]="!!exameAcoes"
+    (onClose)="fecharAcoes()"
+  >
+    <div class="exames-acoes-lista" *ngIf="exameAcoes as item">
+      <div class="exames-acoes-candidato">
+        <strong>{{ item.nomeAluno }}</strong>
+        <small>{{ item.statusLabel }} · {{ item.etapaAtualLabel }}</small>
+      </div>
+      <ng-container *ngFor="let acao of acoes">
+        <button type="button" class="exames-acao"
+          [class.exames-acao-excluir]="acao.classe === 'acao-excluir'"
+          *ngIf="acao.visivel(item)" (click)="executarAcao(acao)">
+          <span class="exames-acao-icone" aria-hidden="true">{{ acao.label }}</span>
+          <span><strong>{{ acao.descricao }}</strong><small>{{ acao.detalhe }}</small></span>
+        </button>
+      </ng-container>
+      <button type="button" class="modal-btn-cancelar" (click)="fecharAcoes()">Fechar</button>
+    </div>
+  </tcx-modal>
+
   <!-- SOLICITAR/EDITAR EXAME -->
   <tcx-modal [title]="title" [visible]="mostrarModal" (onClose)="fecharModal()">
     <div class="templates__form">
@@ -995,7 +970,7 @@
         <div class="linha">
           <p>
             Solicitações selecionadas:
-            <strong>{{ examesSelecionados.length }}</strong>
+            <strong>{{ examesParaAceite.length }}</strong>
           </p>
         </div>
 
