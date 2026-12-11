@@ -542,8 +542,14 @@ pre {
 .omr-actions > * { flex:1 1 140px; text-align:center; }
 .omr-video { position:relative; background:#17212c; border-radius:8px; overflow:hidden; }
 .omr-video[hidden],.omr-details[hidden] { display:none!important; }
-.omr-video video { width:100%; display:block; max-height:62dvh; object-fit:contain; }
-.omr-guide { position:absolute; pointer-events:none; inset:12% 12% 18%; border:2px dashed #fff; border-radius:8px; }
+.omr-video video { display:block; width:auto; height:auto; max-width:100%; max-height:62dvh; object-fit:contain; }
+.omr-guide { position:absolute; pointer-events:none; top:50%; left:50%; transform:translate(-50%,-50%); border:2px dashed #fff; border-radius:8px; }
+/* omr-camera-revisao-3: overlay acompanha somente a area real do video. */
+.omr-quadro-camera { position:relative; width:fit-content; max-width:100%; margin-inline:auto; }
+.omr-guide.guia-qr { border:3px solid #66e3a0; }
+.omr-ponto-camera { position:absolute; pointer-events:none; width:18px; height:18px; border:2px solid #66e3a0; border-radius:3px; transform:translate(-50%,-50%); box-shadow:0 0 0 1px #173b29; }
+.omr-camera-acoes { display:flex; justify-content:center; flex-wrap:wrap; gap:6px; padding:0 8px 8px; }
+.omr-camera-acoes .buttons { height:auto; align-items:center; background:var(--cor-card,#fff); color:var(--cor-texto,#263238); }
 .omr-video small { display:block; color:white; text-align:center; padding:8px; }
 .omr-result { display:grid; gap:10px; }
 .omr-result h3 { font-size:1rem; margin:0; }
@@ -558,3 +564,9 @@ pre {
 .omr-details summary { cursor:pointer; font-size:.85rem; padding:8px 0; }
 .omr-details canvas { max-width:100%; }
 @media(max-width:600px) { .omr-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }
+/* Conferência do gabarito oficial, somente no leitor de exames. */
+.omr-correcao { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--cor-borda, #cfd8dc); border-radius: 6px; background: var(--cor-card, #fff); }
+.omr-correcao p { font-size: .85rem; overflow-wrap: anywhere; }
+.omr-correcao strong { overflow-wrap: anywhere; }
+.omr-correcao label { display: grid; gap: 4px; font-size: .85rem; }
+.omr-correcao select { min-width: 0; width: 100%; padding: 7px; font: inherit; color: var(--cor-input-texto, #263238); background: var(--cor-input-fundo, #fff); border: 1px solid var(--cor-input-borda, #b0bec5); border-radius: 5px; }

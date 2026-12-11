@@ -4,6 +4,8 @@ import {
   EventEmitter,
   HostListener,
   Inject,
+  Input,
+  inject,
   OnDestroy,
   OnInit,
   Output,
@@ -14,6 +16,10 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 
 import { Alternativa, CoordenadaBolha, RespostaLida, LARGURA_OMR, ALTURA_OMR, MARGEM_X_OMR, MARGEM_Y_OMR, gerarCoordenadasIniciais } from './gabarito-omr';
 import { ProcessadorOMR } from './processador-omr';
+import jsQR from 'jsqr';
+import { GabaritosOficiaisService } from '../../services/gabaritos-oficiais.service';
+import { corrigirGabaritoOficial, identificadorQrGabarito } from './gabarito-oficial';
+import type { GabaritoOficial, ResultadoCorrecao } from './gabarito-oficial';
 export type { Alternativa, StatusLeitura, RespostaLida } from './gabarito-omr';
 
 interface PontoMarcador {
@@ -60,6 +66,196 @@ type ChaveMarcador =
 })
 export class LeitorGabaritoComponent implements OnInit, OnDestroy {
   @Output() leituraConcluida = new EventEmitter<RespostaLida[]>();
+  // Somente o leitor de exames utiliza identificação e conferência do gabarito.
+  @Input() identificarGabarito = false;
+  private readonly repositorioGabaritos = inject(GabaritosOficiaisService);
+  private cicloQr = 0;
+  qrLido: string | null = null;
+  qrConsultando = false;
+  qrMensagem = '';
+  qrFalhaConsulta = false;
+  gabaritosDisponiveis: GabaritoOficial[] = [];
+  gabaritoCorrecao: GabaritoOficial | null = null;
+  correcao: ResultadoCorrecao | null = null;
+
+  get podeConfirmarCorrecao(): boolean {
+    return !this.identificarGabarito || (!this.qrConsultando && !!this.gabaritoCorrecao && !!this.correcao && this.correcao.nota !== null);
+  }
+
+  private limparQr(): void {
+    this.cicloQr++;
+    this.qrLido = null;
+    this.qrConsultando = false;
+    this.qrMensagem = '';
+    this.qrFalhaConsulta = false;
+    this.gabaritosDisponiveis = [];
+    this.gabaritoCorrecao = null;
+    this.correcao = null;
+  }
+
+  // Busca primeiro a região central, sem reduzir um QR pequeno desnecessariamente.
+  private lerQrCaptura(): string | null {
+    try {
+      const origem = this.canvasRef.nativeElement;
+      const w = origem.width, h = origem.height;
+      if (!w || !h) return null;
+      const recorte = document.createElement('canvas');
+      const ctx = recorte.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return '';
+      const ler = (x: number, y: number, largura: number, altura: number, limite: number): string | null => {
+        const escala = Math.min(1, limite / Math.max(largura, altura));
+        recorte.width = Math.max(1, Math.round(largura * escala));
+        recorte.height = Math.max(1, Math.round(altura * escala));
+        ctx.drawImage(origem, x, y, largura, altura, 0, 0, recorte.width, recorte.height);
+        const imagem = ctx.getImageData(0, 0, recorte.width, recorte.height);
+        return jsQR(imagem.data, imagem.width, imagem.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+      };
+      const lado = Math.max(1, Math.floor(Math.min(w, h) * .85));
+      const central = ler(Math.floor((w-lado)/2), Math.floor((h-lado)/2), lado, lado, 1440);
+      if (central !== null) return central;
+      return ler(0, 0, w, h, 2200);
+    } catch (erro) {
+      console.error('Falha ao analisar QR Code:', erro);
+      return '';
+    }
+  }
+
+  lanternaDisponivel = false;
+  lanternaAtiva = false;
+  ajustandoLanterna = false;
+  quadroConfirmado = false;
+
+  get guiaCamera(): { largura: number; altura: number } {
+    const v = this.videoRef?.nativeElement;
+    const w = v?.videoWidth || 1, h = v?.videoHeight || 1;
+    const proporcao = this.lendoQr ? 1 : LARGURA_OMR / ALTURA_OMR;
+    const largura = Math.min(w * .82, h * .82 * proporcao);
+    return { largura: 100 * largura / w, altura: 100 * largura / proporcao / h };
+  }
+
+  get pontosGuiaCamera(): { x: number; y: number }[] {
+    const m = this.ultimosMarcadores;
+    const canvas = this.canvasRef?.nativeElement;
+    if (!this.cameraAtiva || this.lendoQr || !this.quadroConfirmado || !m || !canvas?.width || !canvas.height) return [];
+    return [m.superiorEsquerdo, m.superiorDireito, m.inferiorEsquerdo, m.inferiorDireito]
+      .map(p => ({ x: 100 * p.x / canvas.width, y: 100 * p.y / canvas.height }));
+  }
+
+  private async configurarCamera(track: MediaStreamTrack, ciclo: number): Promise<void> {
+    try {
+      const capacidades = track.getCapabilities?.() as (MediaTrackCapabilities & { focusMode?: string[]; torch?: boolean }) | undefined;
+      if (ciclo !== this.cicloCamera) return;
+      this.lanternaDisponivel = capacidades?.torch === true;
+      if (capacidades?.focusMode?.includes('continuous')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] });
+      }
+    } catch (erro) {
+      // Recursos opcionais: a câmera continua utilizável sem eles.
+      console.debug('Ajuste opcional de foco indisponível:', erro);
+    }
+  }
+
+  async alternarLanterna(): Promise<void> {
+    const track = this.stream?.getVideoTracks()[0];
+    if (!track || !this.cameraAtiva || !this.lanternaDisponivel || this.ajustandoLanterna) return;
+    const ciclo = this.cicloCamera;
+    this.ajustandoLanterna = true;
+    try {
+      const ligar = !this.lanternaAtiva;
+      await track.applyConstraints({ advanced: [{ torch: ligar } as MediaTrackConstraintSet] });
+      if (ciclo === this.cicloCamera) this.lanternaAtiva = ligar;
+    } catch {
+      if (ciclo === this.cicloCamera) this.mensagem = 'Lanterna indisponível neste aparelho.';
+    } finally {
+      if (ciclo === this.cicloCamera) this.ajustandoLanterna = false;
+    }
+  }
+
+  get lendoQr(): boolean { return this.identificarGabarito && !this.gabaritoCorrecao; }
+
+  trocarGabarito(): void {
+    if (this.processando || this.abrindoCamera || this.qrConsultando) return;
+    this.novaLeitura();
+    this.limparQr();
+    this.mensagem = 'Identifique a prova pelo QR Code ou selecione o gabarito manualmente.';
+  }
+
+  async consultarGabaritoQr(texto: string | null): Promise<void> {
+    if (!this.lendoQr || this.qrConsultando || this.cameraAtiva || this.abrindoCamera) return;
+    this.limparQr();
+    this.qrLido = texto;
+    const ciclo = this.cicloQr;
+    const id = texto === null ? null : identificadorQrGabarito(texto);
+    if (texto !== null && !id) {
+      this.qrMensagem = 'QR Code inválido. Leia o código oficial da prova.';
+      return;
+    }
+    this.qrConsultando = true;
+    this.qrMensagem = 'Consultando gabaritos oficiais...';
+    try {
+      if (id) {
+        const g = await this.repositorioGabaritos.buscarPorId(id);
+        if (ciclo !== this.cicloQr) return;
+        if (!g) { this.qrMensagem = 'Gabarito não encontrado.'; return; }
+        if (!g.ativo) { this.qrMensagem = 'Gabarito desativado. Selecione outra prova.'; return; }
+        this.definirGabarito(g, 'Identificado pelo QR Code. Agora leia o cartão-resposta.');
+      } else {
+        const lista = await this.repositorioGabaritos.listar();
+        if (ciclo !== this.cicloQr) return;
+        this.gabaritosDisponiveis = lista.filter(g => g.ativo);
+        this.qrMensagem = this.gabaritosDisponiveis.length ? 'Selecione o gabarito da prova.' : 'Nenhum gabarito ativo disponível.';
+      }
+    } catch (erro) {
+      if (ciclo !== this.cicloQr) return;
+      console.error('Falha ao consultar gabarito oficial:', erro);
+      this.qrFalhaConsulta = true;
+      this.qrMensagem = 'Não foi possível consultar os gabaritos. Confira conexão e permissões.';
+    } finally {
+      if (ciclo === this.cicloQr) this.qrConsultando = false;
+    }
+  }
+
+  selecionarGabaritoManual(id: string): void {
+    if (!this.lendoQr || this.qrConsultando || this.cameraAtiva || this.processando || this.abrindoCamera) return;
+    const g = this.gabaritosDisponiveis.find(item => item.id === id && item.ativo);
+    if (g) this.definirGabarito(g, 'Selecionado manualmente. Agora leia o cartão-resposta.');
+  }
+
+  private definirGabarito(g: GabaritoOficial, mensagem: string): void {
+    this.gabaritoCorrecao = g;
+    this.gabaritosDisponiveis = [];
+    this.qrMensagem = mensagem;
+    this.mensagem = 'Abra a câmera ou importe a imagem do cartão-resposta.';
+  }
+
+  async atualizarCorrecao(): Promise<void> {
+    const g = this.gabaritoCorrecao;
+    if (!this.identificarGabarito || !g || this.respostas.length !== 40) return;
+    const ciclo = ++this.cicloQr;
+    const respostas = this.respostas;
+    this.correcao = null;
+    this.qrConsultando = true;
+    this.qrFalhaConsulta = false;
+    this.qrMensagem = 'Conferindo gabarito oficial...';
+    try {
+      const atual = await this.repositorioGabaritos.buscarPorId(g.id);
+      if (ciclo !== this.cicloQr) return;
+      if (!atual || !atual.ativo) {
+        this.qrMensagem = 'Gabarito indisponível ou desativado. Troque o gabarito.';
+        return;
+      }
+      this.gabaritoCorrecao = atual;
+      this.correcao = corrigirGabaritoOficial(atual, respostas, 100);
+      this.qrMensagem = 'Confira o gabarito e as respostas.';
+    } catch (erro) {
+      if (ciclo !== this.cicloQr) return;
+      console.error('Falha ao conferir gabarito:', erro);
+      this.qrFalhaConsulta = true;
+      this.qrMensagem = 'Não foi possível conferir o gabarito. Tente novamente.';
+    } finally {
+      if (ciclo === this.cicloQr) this.qrConsultando = false;
+    }
+  }
 
   @ViewChild('videoCamera')
   private videoRef!: ElementRef<HTMLVideoElement>;
@@ -167,6 +363,7 @@ modoAjusteMarcadores = false;
   }
 
   ngOnDestroy(): void {
+    this.limparQr();
     this.pararCamera();
   }
 
@@ -187,6 +384,11 @@ modoAjusteMarcadores = false;
     if (this.processando || this.abrindoCamera) return;
     this.pararCamera();
     this.respostas = [];
+    this.cicloQr++;
+    this.correcao = null;
+    this.qrConsultando = false;
+    this.qrFalhaConsulta = false;
+    this.qrMensagem = '';
     this.confirmada = false;
     this.usouCorrecaoPerspectiva = false;
     this.usarMarcadoresManuais = false;
@@ -195,18 +397,18 @@ modoAjusteMarcadores = false;
     this.marcadorSelecionado = null;
     this.marcadorEmArraste = null;
     this.zoomMarcadores = 1;
-    this.mensagem = 'Abra a camera ou importe uma imagem.';
+    this.mensagem = this.lendoQr ? 'Leia o QR Code da prova.' : 'Abra a camera ou importe uma imagem.';
   }
 
   confirmarLeitura(): void {
-    if (!this.leituraPronta || this.confirmada) return;
+    if (!this.leituraPronta || this.confirmada || !this.podeConfirmarCorrecao) return;
     this.confirmada = true;
     this.leituraConcluida.emit(this.respostas);
     this.mensagem = 'Leitura confirmada.';
   }
 
   async iniciarCamera(): Promise<void> {
-    if (!this.isBrowser || this.abrindoCamera || this.processando || this.cameraAtiva || this.leituraPronta) return;
+    if (!this.isBrowser || this.abrindoCamera || this.processando || this.cameraAtiva || this.leituraPronta || this.qrConsultando) return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       this.mensagem = 'Camera integrada requer HTTPS confiavel ou localhost. Use a importacao como alternativa.';
       return;
@@ -215,7 +417,7 @@ modoAjusteMarcadores = false;
     const ciclo = this.cicloCamera;
     this.abrindoCamera = true;
     try {
-      await this.carregarOpenCv();
+      if (!this.lendoQr) await this.carregarOpenCv();
       if (ciclo !== this.cicloCamera) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
         facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }
@@ -227,7 +429,9 @@ modoAjusteMarcadores = false;
       await video.play();
       if (ciclo !== this.cicloCamera) return;
       this.cameraAtiva = true;
-      this.mensagem = 'Posicione os quatro marcadores dentro da imagem.';
+      const track = stream.getVideoTracks()[0];
+      if (track) void this.configurarCamera(track, ciclo);
+      this.mensagem = this.lendoQr ? 'Aponte a câmera para o QR Code da prova.' : 'Posicione os quatro marcadores dentro da imagem.';
       this.agendarCaptura(ciclo);
     } catch (erro) {
       if (ciclo !== this.cicloCamera) return;
@@ -248,6 +452,10 @@ modoAjusteMarcadores = false;
     const video = this.videoRef?.nativeElement;
     if (video) { video.pause(); video.srcObject = null; }
     this.cameraAtiva = false;
+    this.lanternaDisponivel = false;
+    this.lanternaAtiva = false;
+    this.ajustandoLanterna = false;
+    this.quadroConfirmado = false;
     this.abrindoCamera = false;
     this.assinaturaAnterior = '';
     this.marcadoresAnteriores = [];
@@ -261,10 +469,10 @@ modoAjusteMarcadores = false;
       if (!this.cameraAtiva || ciclo !== this.cicloCamera) return;
       this.capturarEProcessar();
       this.agendarCaptura(ciclo);
-    }, 850);
+    }, this.lendoQr ? 250 : 850);
   }
 
-  capturarEProcessar(): void {
+  capturarEProcessar(manual = false): void {
     if (!this.cameraAtiva || this.processando || this.leituraPronta) return;
     this.processando = true;
     let visual: any = null;
@@ -273,7 +481,16 @@ modoAjusteMarcadores = false;
     try {
       this.usarMarcadoresManuais = false;
       this.ultimosMarcadores = null;
+      this.quadroConfirmado = false;
       this.capturarFrame();
+      if (this.lendoQr) {
+        const qr = this.lerQrCaptura();
+        if (qr !== null) {
+          this.pararCamera();
+          void this.consultarGabaritoQr(qr);
+        } else this.mensagem = 'Centralize o QR Code, mantenha a margem branca visível e aguarde o foco.';
+        return;
+      }
       const processadas = this.prepararImagem();
       visual = processadas.visual;
       binaria = processadas.binaria;
@@ -282,14 +499,15 @@ modoAjusteMarcadores = false;
       const assinatura = respostas.map(r => `${r.questao}:${r.status}:${r.resposta ?? '-'}`).join('|');
       const m = this.ultimosMarcadores as {superiorEsquerdo: PontoMarcador; superiorDireito: PontoMarcador; inferiorEsquerdo: PontoMarcador; inferiorDireito: PontoMarcador} | null;
       if (!m) throw new Error('Marcadores ausentes.');
+      this.quadroConfirmado = true;
       const pontos = [m.superiorEsquerdo, m.superiorDireito, m.inferiorEsquerdo, m.inferiorDireito];
       const tolerancia = Math.min(this.canvasRef.nativeElement.width, this.canvasRef.nativeElement.height) * 0.015;
       const estavel = this.marcadoresAnteriores.length === 4 && pontos.every((p,i) => Math.hypot(p.x-this.marcadoresAnteriores[i].x,p.y-this.marcadoresAnteriores[i].y) <= tolerancia);
       this.leiturasEstaveis = assinatura === this.assinaturaAnterior && estavel ? this.leiturasEstaveis + 1 : 1;
       this.assinaturaAnterior = assinatura;
       this.marcadoresAnteriores = pontos;
-      if (this.leiturasEstaveis < 2) {
-        this.mensagem = 'Gabarito identificado. Mantenha o celular estavel.';
+      if (!manual && this.leiturasEstaveis < 2) {
+        this.mensagem = '4 marcadores confirmados. Mantenha o celular estável para a segunda leitura.';
         return;
       }
       debug = visual.clone();
@@ -299,11 +517,13 @@ modoAjusteMarcadores = false;
       this.confirmada = false;
       this.pararCamera();
       this.mensagem = 'Leitura concluida. Confira as respostas.';
+      if (this.identificarGabarito) void this.atualizarCorrecao();
     } catch (erro) {
       this.assinaturaAnterior = '';
       this.marcadoresAnteriores = [];
       this.leiturasEstaveis = 0;
-      this.mensagem = 'Leitura ainda nao conclusiva. Ajuste o enquadramento e a luz.';
+      this.quadroConfirmado = false;
+      this.mensagem = erro instanceof Error ? erro.message : 'Leitura ainda não conclusiva. Ajuste o enquadramento e a luz.';
     } finally {
       visual?.delete(); binaria?.delete(); debug?.delete();
       this.processando = false;
@@ -311,7 +531,7 @@ modoAjusteMarcadores = false;
   }
 
   async carregarImagem(event: Event): Promise<void> {
-    if (this.processando || this.abrindoCamera || this.cameraAtiva || this.leituraPronta) return;
+    if (this.processando || this.abrindoCamera || this.cameraAtiva || this.leituraPronta || this.qrConsultando) return;
 
     const input = event.target as HTMLInputElement;
     const arquivo = input.files?.[0];
@@ -325,22 +545,27 @@ this.marcadorSelecionado = null;
 this.ultimosMarcadores = null;
 this.modoAjusteMarcadores = false;
 this.zoomMarcadores = 1;
+    const modoQr = this.lendoQr;
+    const ciclo = this.cicloQr;
+    this.processando = true;
     try {
-      await this.carregarOpenCv();
+      if (!modoQr) await this.carregarOpenCv();
     } catch (erro) {
       console.error(erro);
 
       this.mensagem = 'O leitor ainda não está disponível.';
-
+      this.processando = false;
       input.value = '';
       return;
     }
 
+    if (ciclo !== this.cicloQr) { this.processando = false; return; }
     const imagem = new Image();
     const url = URL.createObjectURL(arquivo);
 
     imagem.onload = async () => {
       try {
+        if (ciclo !== this.cicloQr) return;
         const canvas = this.canvasRef.nativeElement;
 
         canvas.width = imagem.naturalWidth;
@@ -354,8 +579,16 @@ this.zoomMarcadores = 1;
 
         contexto.drawImage(imagem, 0, 0);
 
-        await this.processarCanvas();
+        if (modoQr) {
+          const qr = this.lerQrCaptura();
+          if (qr === null) this.qrMensagem = 'Nenhum QR Code reconhecido. Importe outra imagem ou selecione manualmente.';
+          else await this.consultarGabaritoQr(qr);
+        } else await this.processarCanvas();
+      } catch (erro) {
+        console.error('Falha ao ler imagem:', erro);
+        this.mensagem = 'Não foi possível ler a imagem.';
       } finally {
+        this.processando = false;
         URL.revokeObjectURL(url);
         input.value = '';
       }
@@ -363,6 +596,8 @@ this.zoomMarcadores = 1;
 
     imagem.onerror = () => {
       URL.revokeObjectURL(url);
+      this.processando = false;
+      input.value = '';
       this.mensagem = 'Não foi possível carregar a imagem.';
     };
 
@@ -372,6 +607,10 @@ this.zoomMarcadores = 1;
   private async processarCanvas(): Promise<void> {
     this.processando = true;
     this.respostas = [];
+    this.cicloQr++;
+    this.correcao = null;
+    this.qrConsultando = false;
+    this.qrFalhaConsulta = false;
     this.mensagem = 'Analisando imagem...';
 
     let visual: any = null;
@@ -400,6 +639,7 @@ this.zoomMarcadores = 1;
       this.mensagem = this.usouCorrecaoPerspectiva
         ? 'Leitura concluída com correção pelos marcadores.'
         : 'Leitura concluída sem correção de perspectiva.';
+      if (this.identificarGabarito && this.respostas.length === 40) void this.atualizarCorrecao();
     } catch (erro) {
       console.error('Erro ao analisar imagem:', erro);
 

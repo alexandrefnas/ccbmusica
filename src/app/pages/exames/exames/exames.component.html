@@ -1004,6 +1004,6 @@
   (onClose)="lancarNotaGabarito()"
 >
   <div class="conteudo-leitor-modal">
-    <tcx-leitor-gabarito (leituraConcluida)="recebeuLeitura($event)" />
+    <tcx-leitor-gabarito [identificarGabarito]="true" (leituraConcluida)="recebeuLeitura($event)" />
   </div>
 </tcx-modal>

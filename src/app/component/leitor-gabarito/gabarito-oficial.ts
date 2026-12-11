@@ -88,3 +88,9 @@ export function conteudoQrGabarito(id: string): string {
   if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Identificador inválido.');
   return `CCBMUSICA:GAB:${id}`;
 }
+
+/** Aceita somente o formato oficial do QR Code. */
+export function identificadorQrGabarito(texto: string): string | null {
+  const m = /^CCBMUSICA:GAB:([a-f0-9]{32})$/.exec(texto);
+  return m && m[0] === texto ? m[1] : null;
+}

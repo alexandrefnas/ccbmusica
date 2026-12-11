@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
-import { Firestore, collection, doc, getDocsFromServer, runTransaction, serverTimestamp } from '@angular/fire/firestore';
+import { Firestore, collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp } from '@angular/fire/firestore';
 import { validarGabaritoOficial, type GabaritoOficial } from '../component/leitor-gabarito/gabarito-oficial';
 
 @Injectable({ providedIn: 'root' })
@@ -11,12 +11,20 @@ export class GabaritosOficiaisService {
 
   async listar(): Promise<GabaritoOficial[]> {
     const snapshot = await getDocsFromServer(this.colecao);
-    return snapshot.docs.map(item => {
-      const dados = item.data();
-      const g = { id: item.id, nome: dados['nome'], descricao: dados['descricao'], ativo: dados['ativo'], respostas: dados['respostas'] };
-      if (!validarGabaritoOficial(g)) throw new Error('Gabarito inválido no banco: ' + item.id);
-      return g;
-    }).sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+    return snapshot.docs.map(item => this.mapear(item.id, item.data()))
+      .sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+  }
+
+  async buscarPorId(id: string): Promise<GabaritoOficial | null> {
+    if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Identificador inválido.');
+    const item = await getDocFromServer(doc(this.colecao, id));
+    return item.exists() ? this.mapear(item.id, item.data()) : null;
+  }
+
+  private mapear(id: string, dados: Record<string, unknown>): GabaritoOficial {
+    const g = { id, nome: dados['nome'], descricao: dados['descricao'], ativo: dados['ativo'], respostas: dados['respostas'] };
+    if (!validarGabaritoOficial(g)) throw new Error('Gabarito inválido no banco: ' + id);
+    return g;
   }
 
   async salvar(g: GabaritoOficial, anterior?: GabaritoOficial): Promise<void> {

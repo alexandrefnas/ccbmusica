@@ -1,19 +1,47 @@
 <div class="omr-ui">
   <header class="omr-header">
-    <div><h2>Leitor de gabarito</h2><p aria-live="polite">{{ mensagem }}</p></div>
+    <div><h2>{{ lendoQr ? 'Identificar prova' : 'Leitor de gabarito' }}</h2><p aria-live="polite">{{ mensagem }}</p></div>
     <span *ngIf="leituraPronta" class="omr-ok">40 questões</span>
   </header>
+  <section *ngIf="identificarGabarito" class="omr-correcao" aria-label="Identificação da prova">
+    <h3>{{ lendoQr ? '1. Identificar a prova' : '2. Ler cartão-resposta' }}</h3>
+    <ng-container *ngIf="gabaritoCorrecao as g; else identificarProva">
+      <strong>Gabarito selecionado: {{ g.nome }}</strong>
+      <p>O mesmo gabarito será usado no próximo cartão até você trocá-lo.</p>
+      <button type="button" class="buttons" [disabled]="processando || abrindoCamera || cameraAtiva || qrConsultando" (click)="trocarGabarito()"><i class="bi bi-qr-code"></i> Trocar gabarito oficial</button>
+    </ng-container>
+    <ng-template #identificarProva>
+      <p>Leia somente o QR Code impresso na prova. Não precisa enquadrar o cartão-resposta.</p>
+      <button type="button" class="buttons" [disabled]="processando || abrindoCamera || cameraAtiva || qrConsultando" (click)="consultarGabaritoQr(null)">Selecionar manualmente</button>
+      <label *ngIf="gabaritosDisponiveis.length">Gabarito oficial
+        <select [disabled]="processando || abrindoCamera || cameraAtiva || qrConsultando" (change)="selecionarGabaritoManual($any($event.target).value)">
+          <option value="">Selecione o gabarito</option>
+          <option *ngFor="let g of gabaritosDisponiveis" [value]="g.id">{{ g.nome }}</option>
+        </select>
+      </label>
+    </ng-template>
+    <p *ngIf="qrMensagem" role="status">{{ qrMensagem }}</p>
+    <button type="button" class="buttons" *ngIf="qrFalhaConsulta" [disabled]="qrConsultando || processando" (click)="lendoQr ? consultarGabaritoQr(qrLido) : atualizarCorrecao()">Tentar novamente</button>
+  </section>
   <div class="omr-actions" *ngIf="!leituraPronta">
-    <button type="button" class="buttons" (click)="iniciarCamera()" [disabled]="carregandoOpenCv || abrindoCamera || cameraAtiva || processando"><i class="bi bi-camera-video"></i> Abrir câmera</button>
-    <label class="buttons upload-button" [class.desabilitado]="cameraAtiva || abrindoCamera || processando || carregandoOpenCv"><i class="bi bi-image"></i> Importar imagem
-      <input type="file" accept="image/*" [disabled]="cameraAtiva || abrindoCamera || processando || carregandoOpenCv" (change)="carregarImagem($event)">
+    <button type="button" class="buttons" (click)="iniciarCamera()" [disabled]="(!lendoQr && carregandoOpenCv) || abrindoCamera || cameraAtiva || processando || qrConsultando"><i class="bi bi-camera-video"></i> {{ lendoQr ? 'Ler QR Code da prova' : 'Abrir câmera' }}</button>
+    <label class="buttons upload-button" [class.desabilitado]="cameraAtiva || abrindoCamera || processando || (!lendoQr && carregandoOpenCv) || qrConsultando"><i class="bi bi-image"></i> {{ lendoQr ? 'Importar QR Code' : 'Importar imagem' }}
+      <input type="file" accept="image/*" [disabled]="cameraAtiva || abrindoCamera || processando || (!lendoQr && carregandoOpenCv) || qrConsultando" (change)="carregarImagem($event)">
     </label>
     <button type="button" class="buttons buttons-secundario" *ngIf="cameraAtiva || abrindoCamera" (click)="pararCamera()">Fechar câmera</button>
   </div>
   <div class="omr-video" [hidden]="!cameraAtiva && !abrindoCamera">
-    <video #videoCamera playsinline muted></video>
-    <div class="omr-guide" aria-hidden="true"></div>
-    <small>Enquadre os quatro marcadores. A captura é automática.</small>
+    <div class="omr-quadro-camera">
+      <video #videoCamera playsinline muted></video>
+      <div class="omr-guide" [class.guia-qr]="lendoQr" [style.width.%]="guiaCamera.largura" [style.height.%]="guiaCamera.altura" aria-hidden="true"></div>
+      <span *ngFor="let ponto of pontosGuiaCamera" class="omr-ponto-camera" [style.left.%]="ponto.x" [style.top.%]="ponto.y" aria-hidden="true"></span>
+    </div>
+    <small *ngIf="lendoQr">Centralize somente o QR Code da prova, com a margem branca visível.</small>
+    <small *ngIf="!lendoQr">{{ quadroConfirmado ? '4/4 marcadores confirmados' : 'Aguardando um conjunto válido de 4 marcadores' }} · Enquadre todos os quatro.</small>
+    <div class="omr-camera-acoes" *ngIf="cameraAtiva">
+      <button type="button" class="buttons" *ngIf="lanternaDisponivel" [disabled]="ajustandoLanterna" [attr.aria-pressed]="lanternaAtiva" (click)="alternarLanterna()"><i class="bi bi-lightning-charge"></i> {{ lanternaAtiva ? 'Desligar lanterna' : 'Ligar lanterna' }}</button>
+      <button type="button" class="buttons" *ngIf="!lendoQr" [disabled]="processando" (click)="capturarEProcessar(true)"><i class="bi bi-camera"></i> Capturar manualmente</button>
+    </div>
   </div>
   <canvas #canvasCaptura class="canvas-oculto"></canvas>
   <section *ngIf="leituraPronta" class="omr-result">
@@ -23,14 +51,28 @@
       <span><b>{{ quantidadeVazias }}</b> Em branco</span>
       <span class="omr-doubt"><b>{{ quantidadeDuvidosas }}</b> Duvidosas</span>
     </div>
+    <section *ngIf="identificarGabarito" class="omr-correcao" aria-label="Gabarito oficial">
+      <h3>Resultado da correção</h3>
+      <ng-container *ngIf="correcao as c">
+        <div class="omr-summary">
+          <span><b>{{ c.acertos }}</b> Acertos</span>
+          <span><b>{{ c.erros }}</b> Incorretas</span>
+          <span><b>{{ c.emBranco }}</b> Em branco</span>
+          <span><b>{{ c.multiplas }}</b> Múltiplas</span>
+        </div>
+        <p *ngIf="c.nota !== null">Aproveitamento: <strong>{{ c.nota | number:'1.0-2' }}%</strong></p>
+        <p *ngIf="c.duvidosas" class="omr-doubt">{{ c.duvidosas }} duvidosa(s). Confira ou refaça a leitura antes de confirmar.</p>
+      </ng-container>
+      <p class="omr-legend">Conferência apenas. A nota oficial ainda não é lançada nesta etapa.</p>
+    </section>
     <h3>Conferir respostas</h3>
     <div class="omr-grid">
       <div *ngFor="let r of respostas" [class.omr-multi]="r.status === 'multipla'" [class.omr-doubt]="r.status === 'duvidosa'" [attr.title]="r.status"><small>{{ r.questao }}</small><b>{{ r.resposta ?? (r.status === 'multipla' ? 'M' : r.status === 'duvidosa' ? '?' : '—') }}</b></div>
     </div>
     <p class="omr-legend">M = múltipla · ? = duvidosa · — = em branco</p>
     <div class="omr-actions">
-      <button type="button" class="buttons" [disabled]="confirmada" (click)="confirmarLeitura()">{{ confirmada ? 'Confirmada' : 'Confirmar leitura' }}</button>
-      <button type="button" class="buttons buttons-secundario" (click)="novaLeitura()">Nova leitura</button>
+      <button type="button" class="buttons" [disabled]="confirmada || !podeConfirmarCorrecao" (click)="confirmarLeitura()">{{ confirmada ? 'Confirmada' : 'Confirmar leitura' }}</button>
+      <button type="button" class="buttons buttons-secundario" (click)="novaLeitura()">{{ identificarGabarito ? 'Ler próximo cartão' : 'Nova leitura' }}</button>
     </div>
   </section>
   <details [hidden]="cameraAtiva || !leituraPronta" class="omr-details">
