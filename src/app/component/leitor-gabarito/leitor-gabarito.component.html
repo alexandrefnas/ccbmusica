@@ -1,81 +1,41 @@
-<div class="leitor-container">
-  <div class="cabecalho">
-    <div>
-      <h2>LEITOR DE GABARITO</h2>
-      <p>{{ mensagem }}</p>
-      <p class="status-perspectiva" *ngIf="respostas.length > 0">
-        Correção pelos marcadores:
-        <strong>
-          {{ usouCorrecaoPerspectiva ? "SIM" : "NÃO" }}
-        </strong>
-      </p>
-    </div>
-
-    <div class="acoes">
-      <!-- <button
-        type="button"
-        class="buttons"
-        [disabled]="carregandoOpenCv || cameraAtiva"
-        (click)="iniciarCamera()"
-      >
-        <i class="bi bi-camera-video"></i>
-        Abrir câmera
-      </button>
-
-      <button
-        type="button"
-        class="buttons"
-        [disabled]="!cameraAtiva || processando"
-        (click)="capturarEProcessar()"
-      >
-        <i class="bi bi-camera"></i>
-        Capturar
-      </button>
-
-      <button
-        type="button"
-        class="buttons buttons-secundario"
-        [disabled]="!cameraAtiva"
-        (click)="pararCamera()"
-      >
-        <i class="bi bi-stop-circle"></i>
-        Fechar câmera
-      </button> -->
-
-      <label
-        class="buttons upload-button"
-        [class.desabilitado]="carregandoOpenCv"
-      >
-        <i class="bi bi-image"></i>
-        Escolher imagem
-
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          [disabled]="carregandoOpenCv"
-          (change)="carregarImagem($event)"
-        />
-      </label>
-    </div>
+<div class="omr-ui">
+  <header class="omr-header">
+    <div><h2>Leitor de gabarito</h2><p aria-live="polite">{{ mensagem }}</p></div>
+    <span *ngIf="leituraPronta" class="omr-ok">40 questões</span>
+  </header>
+  <div class="omr-actions" *ngIf="!leituraPronta">
+    <button type="button" class="buttons" (click)="iniciarCamera()" [disabled]="carregandoOpenCv || abrindoCamera || cameraAtiva || processando"><i class="bi bi-camera-video"></i> Abrir câmera</button>
+    <label class="buttons upload-button" [class.desabilitado]="cameraAtiva || abrindoCamera || processando || carregandoOpenCv"><i class="bi bi-image"></i> Importar imagem
+      <input type="file" accept="image/*" [disabled]="cameraAtiva || abrindoCamera || processando || carregandoOpenCv" (change)="carregarImagem($event)">
+    </label>
+    <button type="button" class="buttons buttons-secundario" *ngIf="cameraAtiva || abrindoCamera" (click)="pararCamera()">Fechar câmera</button>
   </div>
-
-  <div class="area-camera" >
-    <!-- <div class="camera-wrapper" >
-      <video #videoCamera playsinline muted></video>
-
-      <div class="guia-folha" *ngIf="cameraAtiva">
-        <span class="guia-texto"> Alinhe a folha dentro da moldura </span>
-
-        <span class="canto canto-superior-esquerdo"></span>
-        <span class="canto canto-superior-direito"></span>
-        <span class="canto canto-inferior-esquerdo"></span>
-        <span class="canto canto-inferior-direito"></span>
-      </div>
-    </div> -->
-
-    <canvas #canvasCaptura class="canvas-oculto"></canvas>
-
+  <div class="omr-video" [hidden]="!cameraAtiva && !abrindoCamera">
+    <video #videoCamera playsinline muted></video>
+    <div class="omr-guide" aria-hidden="true"></div>
+    <small>Enquadre os quatro marcadores. A captura é automática.</small>
+  </div>
+  <canvas #canvasCaptura class="canvas-oculto"></canvas>
+  <section *ngIf="leituraPronta" class="omr-result">
+    <div class="omr-summary">
+      <span><b>{{ quantidadeMarcadas }}</b> Marcadas</span>
+      <span class="omr-multi"><b>{{ quantidadeMultiplas }}</b> Múltiplas</span>
+      <span><b>{{ quantidadeVazias }}</b> Em branco</span>
+      <span class="omr-doubt"><b>{{ quantidadeDuvidosas }}</b> Duvidosas</span>
+    </div>
+    <h3>Conferir respostas</h3>
+    <div class="omr-grid">
+      <div *ngFor="let r of respostas" [class.omr-multi]="r.status === 'multipla'" [class.omr-doubt]="r.status === 'duvidosa'" [attr.title]="r.status"><small>{{ r.questao }}</small><b>{{ r.resposta ?? (r.status === 'multipla' ? 'M' : r.status === 'duvidosa' ? '?' : '—') }}</b></div>
+    </div>
+    <p class="omr-legend">M = múltipla · ? = duvidosa · — = em branco</p>
+    <div class="omr-actions">
+      <button type="button" class="buttons" [disabled]="confirmada" (click)="confirmarLeitura()">{{ confirmada ? 'Confirmada' : 'Confirmar leitura' }}</button>
+      <button type="button" class="buttons buttons-secundario" (click)="novaLeitura()">Nova leitura</button>
+    </div>
+  </section>
+  <details [hidden]="cameraAtiva || !leituraPronta" class="omr-details">
+    <summary>Imagem corrigida e ajuste dos marcadores</summary>
+    <canvas #canvasProcessado class="canvas-processado"></canvas>
 <div
   class="debug-marcadores"
     [class.debug-marcadores-oculto]="
@@ -350,36 +310,5 @@
   </div>
 </div>
 
-    <div class="imagem-processada">
-      <h3>Imagem corrigida</h3>
-
-      <canvas #canvasProcessado class="canvas-processado"></canvas>
-    </div>
-  </div>
-
-  <div class="resultado" *ngIf="respostas.length > 0">
-    <h3>Respostas identificadas</h3>
-
-    <div class="respostas-grid">
-      <div
-        class="resposta-card"
-        *ngFor="let item of respostas"
-        [class.resposta-duvidosa]="item.status === 'duvidosa'"
-        [class.resposta-multipla]="item.status === 'multipla'"
-        [class.resposta-vazia]="item.status === 'em-branco'"
-      >
-        <strong>{{ item.questao }}</strong>
-
-        <span class="alternativa">
-          {{ item.resposta ?? "-" }}
-        </span>
-
-        <small>
-          {{ item.status }}
-        </small>
-      </div>
-    </div>
-
-    <pre>{{ respostas | json }}</pre>
-  </div>
+  </details>
 </div>

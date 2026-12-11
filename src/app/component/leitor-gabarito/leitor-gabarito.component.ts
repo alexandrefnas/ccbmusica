@@ -12,25 +12,9 @@ import {
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 
-export type Alternativa = 'A' | 'B' | 'C' | 'D';
-
-export type StatusLeitura = 'marcada' | 'em-branco' | 'multipla' | 'duvidosa';
-
-export interface RespostaLida {
-  questao: number;
-  resposta: Alternativa | null;
-  status: StatusLeitura;
-
-  preenchimentos: Record<Alternativa, number>;
-}
-
-interface CoordenadaBolha {
-  questao: number;
-  alternativa: Alternativa;
-  x: number;
-  y: number;
-  raio: number;
-}
+import { Alternativa, CoordenadaBolha, RespostaLida, LARGURA_OMR, ALTURA_OMR, MARGEM_X_OMR, MARGEM_Y_OMR, gerarCoordenadasIniciais } from './gabarito-omr';
+import { ProcessadorOMR } from './processador-omr';
+export type { Alternativa, StatusLeitura, RespostaLida } from './gabarito-omr';
 
 interface PontoMarcador {
   x: number;
@@ -116,19 +100,19 @@ export class LeitorGabaritoComponent implements OnInit, OnDestroy {
    *
    * A proporção é aproximadamente a proporção de uma folha A4.
    */
-  private readonly larguraPadrao = 912;
-  private readonly alturaPadrao = 1072;
+  private readonly larguraPadrao = LARGURA_OMR;
+  private readonly alturaPadrao = ALTURA_OMR;
 
   /**
    * Posição dos centros dos marcadores após o warpPerspective.
    */
-  private readonly marcadorDestinoX = 32;
-  private readonly marcadorDestinoY = 32;
+  private readonly marcadorDestinoX = MARGEM_X_OMR;
+  private readonly marcadorDestinoY = MARGEM_Y_OMR;
 
   private readonly larguraBuscaA4 = 900;
   private readonly alturaBuscaA4 = 1273;
   private readonly maximoCandidatosMarcadores = 24;
-  private readonly debugLeitor = true;
+  private readonly debugLeitor = false;
 
   private coordenadasBolhas: CoordenadaBolha[] = [];
 
@@ -158,7 +142,7 @@ modoAjusteMarcadores = false;
 
   constructor(@Inject(PLATFORM_ID) platformId: object) {
     this.isBrowser = isPlatformBrowser(platformId);
-    this.coordenadasBolhas = this.gerarCoordenadasIniciais();
+    this.coordenadasBolhas = gerarCoordenadasIniciais();
   }
 
   ngOnInit(): void {
@@ -186,123 +170,148 @@ modoAjusteMarcadores = false;
     this.pararCamera();
   }
 
+  private cicloCamera = 0;
+  private timerCamera: number | null = null;
+  private assinaturaAnterior = '';
+  private marcadoresAnteriores: PontoMarcador[] = [];
+  private leiturasEstaveis = 0;
+  abrindoCamera = false;
+  confirmada = false;
+  get leituraPronta(): boolean { return this.respostas.length === 40 && !this.processando; }
+  get quantidadeMarcadas(): number { return this.respostas.filter(r => r.status === 'marcada').length; }
+  get quantidadeMultiplas(): number { return this.respostas.filter(r => r.status === 'multipla').length; }
+  get quantidadeDuvidosas(): number { return this.respostas.filter(r => r.status === 'duvidosa').length; }
+  get quantidadeVazias(): number { return this.respostas.filter(r => r.status === 'em-branco').length; }
+
+  novaLeitura(): void {
+    if (this.processando || this.abrindoCamera) return;
+    this.pararCamera();
+    this.respostas = [];
+    this.confirmada = false;
+    this.usouCorrecaoPerspectiva = false;
+    this.usarMarcadoresManuais = false;
+    this.ultimosMarcadores = null;
+    this.modoAjusteMarcadores = false;
+    this.marcadorSelecionado = null;
+    this.marcadorEmArraste = null;
+    this.zoomMarcadores = 1;
+    this.mensagem = 'Abra a camera ou importe uma imagem.';
+  }
+
+  confirmarLeitura(): void {
+    if (!this.leituraPronta || this.confirmada) return;
+    this.confirmada = true;
+    this.leituraConcluida.emit(this.respostas);
+    this.mensagem = 'Leitura confirmada.';
+  }
+
   async iniciarCamera(): Promise<void> {
-    console.log('Botão abrir câmera acionado');
-
-    if (!this.isBrowser) {
+    if (!this.isBrowser || this.abrindoCamera || this.processando || this.cameraAtiva || this.leituraPronta) return;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      this.mensagem = 'Camera integrada requer HTTPS confiavel ou localhost. Use a importacao como alternativa.';
       return;
     }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      this.mensagem = 'Este navegador não oferece suporte à câmera.';
-      return;
-    }
-
+    this.novaLeitura();
+    const ciclo = this.cicloCamera;
+    this.abrindoCamera = true;
     try {
-      this.pararCamera();
-
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: {
-            ideal: 'environment',
-          },
-          width: {
-            ideal: 1920,
-          },
-          height: {
-            ideal: 1080,
-          },
-        },
-      });
-
+      await this.carregarOpenCv();
+      if (ciclo !== this.cicloCamera) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+        facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }
+      }});
+      if (ciclo !== this.cicloCamera) { stream.getTracks().forEach(t => t.stop()); return; }
+      this.stream = stream;
       const video = this.videoRef.nativeElement;
-      video.srcObject = this.stream;
-
+      video.srcObject = stream;
       await video.play();
-
+      if (ciclo !== this.cicloCamera) return;
       this.cameraAtiva = true;
-      this.mensagem = 'Posicione o gabarito dentro da moldura.';
+      this.mensagem = 'Posicione os quatro marcadores dentro da imagem.';
+      this.agendarCaptura(ciclo);
     } catch (erro) {
-      console.error('Erro ao acessar a câmera:', erro);
-
-      this.cameraAtiva = false;
-      this.mensagem =
-        'Não foi possível acessar a câmera. Verifique a permissão do navegador.';
+      if (ciclo !== this.cicloCamera) return;
+      this.pararCamera();
+      this.mensagem = 'Nao foi possivel abrir a camera. Verifique a permissao do navegador.';
+      console.error(erro);
+    } finally {
+      if (ciclo === this.cicloCamera) this.abrindoCamera = false;
     }
   }
 
   pararCamera(): void {
-    if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
-      this.stream = null;
-    }
-
+    this.cicloCamera++;
+    if (this.timerCamera !== null) window.clearTimeout(this.timerCamera);
+    this.timerCamera = null;
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null;
+    const video = this.videoRef?.nativeElement;
+    if (video) { video.pause(); video.srcObject = null; }
     this.cameraAtiva = false;
+    this.abrindoCamera = false;
+    this.assinaturaAnterior = '';
+    this.marcadoresAnteriores = [];
+    this.leiturasEstaveis = 0;
   }
 
-  async capturarEProcessar(): Promise<void> {
-    if (!this.cameraAtiva || this.processando) {
-      return;
-    }
+  private agendarCaptura(ciclo: number): void {
+    if (!this.cameraAtiva || ciclo !== this.cicloCamera) return;
+    this.timerCamera = window.setTimeout(() => {
+      this.timerCamera = null;
+      if (!this.cameraAtiva || ciclo !== this.cicloCamera) return;
+      this.capturarEProcessar();
+      this.agendarCaptura(ciclo);
+    }, 850);
+  }
 
-    try {
-      await this.carregarOpenCv();
-    } catch (erro) {
-      console.error(erro);
-
-      this.mensagem = 'O OpenCV não está disponível.';
-
-      return;
-    }
-
+  capturarEProcessar(): void {
+    if (!this.cameraAtiva || this.processando || this.leituraPronta) return;
     this.processando = true;
-    this.respostas = [];
-    this.mensagem = 'Analisando gabarito...';
-
     let visual: any = null;
     let binaria: any = null;
     let debug: any = null;
-
     try {
+      this.usarMarcadoresManuais = false;
+      this.ultimosMarcadores = null;
       this.capturarFrame();
-
       const processadas = this.prepararImagem();
-
       visual = processadas.visual;
       binaria = processadas.binaria;
-
-      this.respostas = this.lerRespostas(binaria);
-
-      this.leituraConcluida.emit(this.respostas);
-
+      const respostas = this.lerRespostas(binaria);
+      if (respostas.length !== 40) throw new Error('Leitura incompleta.');
+      const assinatura = respostas.map(r => `${r.questao}:${r.status}:${r.resposta ?? '-'}`).join('|');
+      const m = this.ultimosMarcadores as {superiorEsquerdo: PontoMarcador; superiorDireito: PontoMarcador; inferiorEsquerdo: PontoMarcador; inferiorDireito: PontoMarcador} | null;
+      if (!m) throw new Error('Marcadores ausentes.');
+      const pontos = [m.superiorEsquerdo, m.superiorDireito, m.inferiorEsquerdo, m.inferiorDireito];
+      const tolerancia = Math.min(this.canvasRef.nativeElement.width, this.canvasRef.nativeElement.height) * 0.015;
+      const estavel = this.marcadoresAnteriores.length === 4 && pontos.every((p,i) => Math.hypot(p.x-this.marcadoresAnteriores[i].x,p.y-this.marcadoresAnteriores[i].y) <= tolerancia);
+      this.leiturasEstaveis = assinatura === this.assinaturaAnterior && estavel ? this.leiturasEstaveis + 1 : 1;
+      this.assinaturaAnterior = assinatura;
+      this.marcadoresAnteriores = pontos;
+      if (this.leiturasEstaveis < 2) {
+        this.mensagem = 'Gabarito identificado. Mantenha o celular estavel.';
+        return;
+      }
       debug = visual.clone();
-
       this.desenharAreasLeituraColoridas(debug);
-
       this.cv.imshow(this.canvasProcessadoRef.nativeElement, debug);
-
-      this.mensagem = this.usouCorrecaoPerspectiva
-        ? 'Leitura concluída com correção pelos marcadores.'
-        : 'Leitura concluída sem correção de perspectiva.';
+      this.respostas = respostas;
+      this.confirmada = false;
+      this.pararCamera();
+      this.mensagem = 'Leitura concluida. Confira as respostas.';
     } catch (erro) {
-      console.error('Erro ao processar gabarito:', erro);
-
-      this.mensagem =
-        erro instanceof Error
-          ? erro.message
-          : 'Não foi possível processar o gabarito.';
+      this.assinaturaAnterior = '';
+      this.marcadoresAnteriores = [];
+      this.leiturasEstaveis = 0;
+      this.mensagem = 'Leitura ainda nao conclusiva. Ajuste o enquadramento e a luz.';
     } finally {
-      visual?.delete();
-      binaria?.delete();
-      debug?.delete();
-
+      visual?.delete(); binaria?.delete(); debug?.delete();
       this.processando = false;
     }
   }
 
   async carregarImagem(event: Event): Promise<void> {
-    console.log('Arquivo selecionado');
+    if (this.processando || this.abrindoCamera || this.cameraAtiva || this.leituraPronta) return;
 
     const input = event.target as HTMLInputElement;
     const arquivo = input.files?.[0];
@@ -377,7 +386,7 @@ this.zoomMarcadores = 1;
 
       this.respostas = this.lerRespostas(binaria);
 
-      this.leituraConcluida.emit(this.respostas);
+      this.confirmada = false;
 
       /*
        * Mostra a imagem corrigida normal.
@@ -584,42 +593,18 @@ this.zoomMarcadores = 1;
   private prepararImagem(): ImagensProcessadas {
     const origem = this.cv.imread(this.canvasRef.nativeElement);
     let corrigida: any = null;
-    const cinza = new this.cv.Mat();
-    const fundo = new this.cv.Mat();
-    const binaria = new this.cv.Mat();
+    let binaria: any = null;
     try {
       this.usouCorrecaoPerspectiva = false;
       corrigida = this.corrigirPerspectivaPorMarcadores(origem);
-      this.coordenadasBolhas = this.gerarCoordenadasIniciais();
-      this.cv.cvtColor(corrigida, cinza, this.cv.COLOR_RGBA2GRAY);
-      this.cv.GaussianBlur(cinza, fundo, new this.cv.Size(0, 0), 21);
-      binaria.create(cinza.rows, cinza.cols, this.cv.CV_8UC1);
-      const pixels = cinza.data;
-      const referencia = fundo.data;
-      const saida = binaria.data;
-      for (let i = 0; i < pixels.length; i++) {
-        saida[i] = pixels[i] < referencia[i] * 0.75 ? 255 : 0;
-      }
-      // A distribuição assimétrica das bolhas permite rejeitar inversões.
-      // Proteção experimental: uma imagem ambígua deve ser recapturada.
-      const alinhamento = (invertido: boolean) => this.coordenadasBolhas.reduce((soma, b) => {
-        const x = invertido ? this.larguraPadrao - b.x : b.x;
-        const y = invertido ? this.alturaPadrao - b.y : b.y;
-        return soma + this.medirRegiaoOMR(binaria, x, y, b.raio * 0.85, b.raio * 1.1);
-      }, 0) / this.coordenadasBolhas.length;
-      const normal = alinhamento(false);
-      const invertido = alinhamento(true);
-      if (normal < 0.16 || normal - invertido < 0.06) {
-        throw new Error('Alinhamento ou orientação do cartão não confirmados. Posicione o cartão na vertical, com a questão 1 no alto à esquerda, e tente novamente.');
-      }
+      this.coordenadasBolhas = gerarCoordenadasIniciais();
+      binaria = new ProcessadorOMR(this.cv, this.coordenadasBolhas).normalizar(corrigida);
       this.usouCorrecaoPerspectiva = true;
       return { visual: corrigida.clone(), binaria: binaria.clone() };
     } finally {
       origem.delete();
       corrigida?.delete();
-      cinza.delete();
-      fundo.delete();
-      binaria.delete();
+      binaria?.delete();
     }
   }
 
@@ -666,7 +651,7 @@ this.modoAjusteMarcadores = true;
 
 // this.desenharCanvasMarcadoresInterativo();
 requestAnimationFrame(() => {
-  this.desenharCanvasMarcadoresInterativo();
+  if (!this.cameraAtiva) this.desenharCanvasMarcadoresInterativo();
 });
 
     const pontosOrigem = this.cv.matFromArray(4, 1, this.cv.CV_32FC2, [
@@ -2680,236 +2665,7 @@ aoPressionarTecla(
   }
 
   private lerRespostas(imagemBinaria: any): RespostaLida[] {
-    const resultado: RespostaLida[] = [];
-
-    for (let questao = 1; questao <= 40; questao++) {
-      const bolhasQuestao = this.coordenadasBolhas.filter(
-        (item) => item.questao === questao,
-      );
-
-      const preenchimentos = {
-        A: 0,
-        B: 0,
-        C: 0,
-        D: 0,
-      } satisfies Record<Alternativa, number>;
-
-      for (const bolha of bolhasQuestao) {
-        preenchimentos[bolha.alternativa] = this.calcularPreenchimento(
-          imagemBinaria,
-          bolha,
-        );
-      }
-
-      resultado.push(this.classificarQuestao(questao, preenchimentos));
-    }
-
-    return resultado;
-  }
-
-  private calcularPreenchimento(imagem: any, bolha: CoordenadaBolha): number {
-    return this.medirRegiaoOMR(imagem, bolha.x, bolha.y, 0, bolha.raio * 0.72);
-  }
-
-  private medirRegiaoOMR(imagem: any, x: number, y: number, interno: number, externo: number): number {
-    const dados: Uint8Array = imagem.data;
-    let escuros = 0;
-    let total = 0;
-    for (let py = Math.max(0, Math.floor(y - externo)); py <= Math.min(imagem.rows - 1, Math.ceil(y + externo)); py++) {
-      for (let px = Math.max(0, Math.floor(x - externo)); px <= Math.min(imagem.cols - 1, Math.ceil(x + externo)); px++) {
-        const d = (px-x)**2 + (py-y)**2;
-        if (d < interno**2 || d > externo**2) continue;
-        total++;
-        if (dados[py * imagem.cols + px] !== 0) escuros++;
-      }
-    }
-    return total ? escuros / total : 0;
-  }
-
-  private classificarQuestao(
-    questao: number,
-    preenchimentos: Record<Alternativa, number>,
-  ): RespostaLida {
-    const valores = Object.entries(preenchimentos) as [Alternativa, number][];
-    const marcadas = valores.filter(([, valor]) => valor >= 0.70);
-    const duvidosas = valores.filter(([, valor]) => valor > 0.35 && valor < 0.70);
-    if (marcadas.length >= 2) return { questao, resposta: null, status: 'multipla', preenchimentos };
-    if (duvidosas.length) return { questao, resposta: null, status: 'duvidosa', preenchimentos };
-    if (marcadas.length === 1) return { questao, resposta: marcadas[0][0], status: 'marcada', preenchimentos };
-    return { questao, resposta: null, status: 'em-branco', preenchimentos };
-  }
-
-  private gerarCoordenadasIniciais(): CoordenadaBolha[] {
-    // MSA-40-OMR-v2: coordenadas extraídas diretamente do PDF aprovado.
-    const bolhas: { questao: number; alternativa: Alternativa; x: number; y: number; raioX: number; raioY: number }[] = [
-      { questao: 1, alternativa: 'A', x: 0.110086, y: 0.041711, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 1, alternativa: 'B', x: 0.192675, y: 0.041711, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 1, alternativa: 'C', x: 0.276837, y: 0.041711, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 1, alternativa: 'D', x: 0.358640, y: 0.041711, raioX: 0.023125, raioY: 0.019441 },
-      { questao: 2, alternativa: 'A', x: 0.110086, y: 0.089983, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 2, alternativa: 'B', x: 0.192675, y: 0.088660, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 2, alternativa: 'C', x: 0.275264, y: 0.089983, raioX: 0.020293, raioY: 0.017061 },
-      { questao: 2, alternativa: 'D', x: 0.358640, y: 0.089983, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 3, alternativa: 'A', x: 0.110086, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 3, alternativa: 'B', x: 0.192675, y: 0.137593, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 3, alternativa: 'C', x: 0.276051, y: 0.137593, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 3, alternativa: 'D', x: 0.358640, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 4, alternativa: 'A', x: 0.110086, y: 0.185204, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 4, alternativa: 'B', x: 0.192675, y: 0.184543, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 4, alternativa: 'C', x: 0.276051, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 4, alternativa: 'D', x: 0.357066, y: 0.185204, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 5, alternativa: 'A', x: 0.110086, y: 0.233476, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 5, alternativa: 'B', x: 0.192675, y: 0.233476, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 5, alternativa: 'C', x: 0.274477, y: 0.233476, raioX: 0.021080, raioY: 0.017722 },
-      { questao: 5, alternativa: 'D', x: 0.360213, y: 0.232815, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 6, alternativa: 'A', x: 0.110086, y: 0.281087, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 6, alternativa: 'B', x: 0.192675, y: 0.281748, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 6, alternativa: 'C', x: 0.276051, y: 0.281748, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 6, alternativa: 'D', x: 0.357853, y: 0.281748, raioX: 0.023125, raioY: 0.019441 },
-      { questao: 7, alternativa: 'A', x: 0.110872, y: 0.331343, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 7, alternativa: 'B', x: 0.192675, y: 0.330020, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 7, alternativa: 'C', x: 0.276051, y: 0.330020, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 7, alternativa: 'D', x: 0.358640, y: 0.330020, raioX: 0.023125, raioY: 0.019441 },
-      { questao: 8, alternativa: 'A', x: 0.110086, y: 0.376970, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 8, alternativa: 'B', x: 0.194248, y: 0.376970, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 8, alternativa: 'C', x: 0.275264, y: 0.376970, raioX: 0.020293, raioY: 0.017061 },
-      { questao: 8, alternativa: 'D', x: 0.357066, y: 0.376970, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 9, alternativa: 'A', x: 0.110086, y: 0.424581, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 9, alternativa: 'B', x: 0.192675, y: 0.424581, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 9, alternativa: 'C', x: 0.277624, y: 0.424581, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 9, alternativa: 'D', x: 0.357853, y: 0.424581, raioX: 0.023125, raioY: 0.019441 },
-      { questao: 10, alternativa: 'A', x: 0.110086, y: 0.472192, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 10, alternativa: 'B', x: 0.192675, y: 0.472192, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 10, alternativa: 'C', x: 0.276051, y: 0.472192, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 10, alternativa: 'D', x: 0.358640, y: 0.472853, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 11, alternativa: 'A', x: 0.110086, y: 0.519802, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 11, alternativa: 'B', x: 0.192675, y: 0.520464, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 11, alternativa: 'C', x: 0.276051, y: 0.520464, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 11, alternativa: 'D', x: 0.357853, y: 0.519802, raioX: 0.023046, raioY: 0.019375 },
-      { questao: 12, alternativa: 'A', x: 0.110086, y: 0.568074, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 12, alternativa: 'B', x: 0.192675, y: 0.568074, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 12, alternativa: 'C', x: 0.276051, y: 0.568074, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 12, alternativa: 'D', x: 0.358640, y: 0.567413, raioX: 0.022810, raioY: 0.019177 },
-      { questao: 13, alternativa: 'A', x: 0.110086, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 13, alternativa: 'B', x: 0.192675, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 13, alternativa: 'C', x: 0.274477, y: 0.615024, raioX: 0.021080, raioY: 0.017722 },
-      { questao: 13, alternativa: 'D', x: 0.360213, y: 0.615024, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 14, alternativa: 'A', x: 0.110086, y: 0.663296, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 14, alternativa: 'B', x: 0.192675, y: 0.663296, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 14, alternativa: 'C', x: 0.277624, y: 0.663957, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 14, alternativa: 'D', x: 0.359426, y: 0.661974, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 15, alternativa: 'A', x: 0.110086, y: 0.710907, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 15, alternativa: 'B', x: 0.192675, y: 0.711568, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 15, alternativa: 'C', x: 0.277624, y: 0.710907, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 15, alternativa: 'D', x: 0.358640, y: 0.712891, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 16, alternativa: 'A', x: 0.110872, y: 0.761163, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 16, alternativa: 'B', x: 0.192675, y: 0.759840, raioX: 0.022417, raioY: 0.018846 },
-      { questao: 16, alternativa: 'C', x: 0.275264, y: 0.759840, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 16, alternativa: 'D', x: 0.358640, y: 0.759840, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 17, alternativa: 'A', x: 0.110086, y: 0.807451, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 17, alternativa: 'B', x: 0.192675, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 17, alternativa: 'C', x: 0.277624, y: 0.808112, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 17, alternativa: 'D', x: 0.358640, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 18, alternativa: 'A', x: 0.110872, y: 0.856384, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 18, alternativa: 'B', x: 0.192675, y: 0.856384, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 18, alternativa: 'C', x: 0.276051, y: 0.857707, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 18, alternativa: 'D', x: 0.358640, y: 0.856384, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 19, alternativa: 'A', x: 0.110086, y: 0.903334, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 19, alternativa: 'B', x: 0.192675, y: 0.905979, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 19, alternativa: 'C', x: 0.276051, y: 0.905979, raioX: 0.021080, raioY: 0.017722 },
-      { questao: 19, alternativa: 'D', x: 0.358640, y: 0.905979, raioX: 0.021080, raioY: 0.017722 },
-      { questao: 20, alternativa: 'A', x: 0.110086, y: 0.952928, raioX: 0.020136, raioY: 0.016928 },
-      { questao: 20, alternativa: 'B', x: 0.194248, y: 0.952267, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 20, alternativa: 'C', x: 0.276051, y: 0.950945, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 20, alternativa: 'D', x: 0.357066, y: 0.952928, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 21, alternativa: 'A', x: 0.657533, y: 0.040388, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 21, alternativa: 'B', x: 0.741695, y: 0.041049, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 21, alternativa: 'C', x: 0.823498, y: 0.041711, raioX: 0.020451, raioY: 0.017193 },
-      { questao: 21, alternativa: 'D', x: 0.906087, y: 0.042372, raioX: 0.023046, raioY: 0.019375 },
-      { questao: 22, alternativa: 'A', x: 0.658320, y: 0.089983, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 22, alternativa: 'B', x: 0.740122, y: 0.090644, raioX: 0.023046, raioY: 0.019375 },
-      { questao: 22, alternativa: 'C', x: 0.823498, y: 0.088660, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 22, alternativa: 'D', x: 0.904514, y: 0.089983, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 23, alternativa: 'A', x: 0.657533, y: 0.137593, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 23, alternativa: 'B', x: 0.740122, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 23, alternativa: 'C', x: 0.823498, y: 0.137593, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 23, alternativa: 'D', x: 0.906087, y: 0.138916, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 24, alternativa: 'A', x: 0.657533, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 24, alternativa: 'B', x: 0.740122, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 24, alternativa: 'C', x: 0.823498, y: 0.185204, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 24, alternativa: 'D', x: 0.906087, y: 0.185204, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 25, alternativa: 'A', x: 0.658320, y: 0.233476, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 25, alternativa: 'B', x: 0.740122, y: 0.233476, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 25, alternativa: 'C', x: 0.823498, y: 0.233476, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 25, alternativa: 'D', x: 0.906874, y: 0.233476, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 26, alternativa: 'A', x: 0.655960, y: 0.281748, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 26, alternativa: 'B', x: 0.740122, y: 0.283071, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 26, alternativa: 'C', x: 0.823498, y: 0.283071, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 26, alternativa: 'D', x: 0.904514, y: 0.281748, raioX: 0.021473, raioY: 0.018052 },
-      { questao: 27, alternativa: 'A', x: 0.657533, y: 0.331343, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 27, alternativa: 'B', x: 0.741695, y: 0.330682, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 27, alternativa: 'C', x: 0.823498, y: 0.330020, raioX: 0.020451, raioY: 0.017193 },
-      { questao: 27, alternativa: 'D', x: 0.906087, y: 0.330020, raioX: 0.019743, raioY: 0.016598 },
-      { questao: 28, alternativa: 'A', x: 0.657533, y: 0.376970, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 28, alternativa: 'B', x: 0.740122, y: 0.376970, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 28, alternativa: 'C', x: 0.823498, y: 0.376970, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 28, alternativa: 'D', x: 0.906087, y: 0.375647, raioX: 0.022024, raioY: 0.018515 },
-      { questao: 29, alternativa: 'A', x: 0.657533, y: 0.424581, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 29, alternativa: 'B', x: 0.740122, y: 0.424581, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 29, alternativa: 'C', x: 0.823498, y: 0.424581, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 29, alternativa: 'D', x: 0.906087, y: 0.424581, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 30, alternativa: 'A', x: 0.657533, y: 0.472192, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 30, alternativa: 'B', x: 0.740122, y: 0.472853, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 30, alternativa: 'C', x: 0.823498, y: 0.472853, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 30, alternativa: 'D', x: 0.906087, y: 0.472192, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 31, alternativa: 'A', x: 0.656747, y: 0.518480, raioX: 0.020923, raioY: 0.017590 },
-      { questao: 31, alternativa: 'B', x: 0.739336, y: 0.520464, raioX: 0.023046, raioY: 0.019375 },
-      { questao: 31, alternativa: 'C', x: 0.823498, y: 0.520464, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 31, alternativa: 'D', x: 0.906874, y: 0.520464, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 32, alternativa: 'A', x: 0.657533, y: 0.569397, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 32, alternativa: 'B', x: 0.741695, y: 0.567413, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 32, alternativa: 'C', x: 0.823498, y: 0.568074, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 32, alternativa: 'D', x: 0.906874, y: 0.568074, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 33, alternativa: 'A', x: 0.656747, y: 0.615685, raioX: 0.020923, raioY: 0.017590 },
-      { questao: 33, alternativa: 'B', x: 0.741695, y: 0.615024, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 33, alternativa: 'C', x: 0.823498, y: 0.615685, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 33, alternativa: 'D', x: 0.906874, y: 0.615685, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 34, alternativa: 'A', x: 0.658320, y: 0.663296, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 34, alternativa: 'B', x: 0.741695, y: 0.663296, raioX: 0.021080, raioY: 0.017722 },
-      { questao: 34, alternativa: 'C', x: 0.823498, y: 0.663296, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 34, alternativa: 'D', x: 0.906874, y: 0.663296, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 35, alternativa: 'A', x: 0.657533, y: 0.711568, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 35, alternativa: 'B', x: 0.740122, y: 0.712891, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 35, alternativa: 'C', x: 0.823498, y: 0.710907, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 35, alternativa: 'D', x: 0.906087, y: 0.711568, raioX: 0.022496, raioY: 0.018912 },
-      { questao: 36, alternativa: 'A', x: 0.658320, y: 0.758518, raioX: 0.021866, raioY: 0.018383 },
-      { questao: 36, alternativa: 'B', x: 0.739336, y: 0.760501, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 36, alternativa: 'C', x: 0.823498, y: 0.759179, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 36, alternativa: 'D', x: 0.906087, y: 0.759840, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 37, alternativa: 'A', x: 0.658320, y: 0.808112, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 37, alternativa: 'B', x: 0.740909, y: 0.808774, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 37, alternativa: 'C', x: 0.823498, y: 0.807451, raioX: 0.020215, raioY: 0.016994 },
-      { questao: 37, alternativa: 'D', x: 0.906087, y: 0.808112, raioX: 0.019821, raioY: 0.016664 },
-      { questao: 38, alternativa: 'A', x: 0.655960, y: 0.856384, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 38, alternativa: 'B', x: 0.738549, y: 0.855723, raioX: 0.021237, raioY: 0.017854 },
-      { questao: 38, alternativa: 'C', x: 0.825071, y: 0.855723, raioX: 0.021394, raioY: 0.017986 },
-      { questao: 38, alternativa: 'D', x: 0.906874, y: 0.857046, raioX: 0.022653, raioY: 0.019044 },
-      { questao: 39, alternativa: 'A', x: 0.658320, y: 0.905979, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 39, alternativa: 'B', x: 0.740909, y: 0.905318, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 39, alternativa: 'C', x: 0.823498, y: 0.903995, raioX: 0.022732, raioY: 0.019110 },
-      { questao: 39, alternativa: 'D', x: 0.906087, y: 0.903334, raioX: 0.021630, raioY: 0.018185 },
-      { questao: 40, alternativa: 'A', x: 0.657533, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 40, alternativa: 'B', x: 0.740122, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
-      { questao: 40, alternativa: 'C', x: 0.823498, y: 0.951606, raioX: 0.021316, raioY: 0.017920 },
-      { questao: 40, alternativa: 'D', x: 0.906087, y: 0.952928, raioX: 0.019979, raioY: 0.016796 },
-    ];
-    const largura = this.larguraPadrao - 2 * this.marcadorDestinoX;
-    const altura = this.alturaPadrao - 2 * this.marcadorDestinoY;
-    return bolhas.map(b => ({ questao: b.questao, alternativa: b.alternativa,
-      x: this.marcadorDestinoX + b.x * largura,
-      y: this.marcadorDestinoY + b.y * altura,
-      raio: Math.min(b.raioX * largura, b.raioY * altura),
-    }));
+    return new ProcessadorOMR(this.cv, this.coordenadasBolhas).lerRespostas(imagemBinaria);
   }
 
   private carregarOpenCv(): Promise<void> {
