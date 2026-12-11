@@ -1,0 +1,52 @@
+<div class="container__tela">
+  <div id="tela__barra-menu">
+    <div id="barra-titulo__container">
+      <h2>{{ rascunho ? 'GABARITO OFICIAL' : qrGabarito ? 'QR CODE DO GABARITO' : 'GABARITOS OFICIAIS' }}</h2>
+    </div>
+    <div class="button-container">
+      <button type="button" class="buttons" *ngIf="!rascunho && !qrGabarito" (click)="novo()"><i class="bi bi-file-earmark-plus" aria-hidden="true"></i> Novo</button>
+      <button type="button" class="buttons" *ngIf="rascunho && !leitorAberto" (click)="cancelar()"><i class="bi bi-arrow-return-left" aria-hidden="true"></i> Voltar</button>
+      <button type="button" class="buttons" *ngIf="qrGabarito" (click)="fecharQr()"><i class="bi bi-arrow-return-left" aria-hidden="true"></i> Voltar</button>
+    </div>
+  </div>
+  <div class="pagina-conteudo" role="region" aria-label="Conteúdo dos gabaritos" tabindex="0">
+    <div class="conteudo-interno" [class.editor]="!!rascunho || !!qrGabarito">
+      <p class="aviso">Modo de teste: dados e identificadores são temporários. Ao sair ou atualizar, serão perdidos. Não utilize estes QR Codes em avaliações reais.</p>
+      <ng-container *ngIf="!rascunho && !qrGabarito">
+        <p class="resumo">{{ gabaritos.length }} cadastrados · {{ totalAtivos }} ativos · 40 questões por gabarito</p>
+        <div class="listagem">
+          <p *ngIf="!gabaritos.length" class="vazio">Nenhum gabarito nesta sessão. Clique em Novo para começar.</p>
+          <div class="lista" *ngFor="let g of gabaritos">
+            <div class="dados"><strong>{{ g.nome }}</strong><small *ngIf="g.descricao">{{ g.descricao }}</small><small>40 questões · {{ g.ativo ? 'Ativo' : 'Inativo' }}</small></div>
+            <button type="button" class="engrenagem" [attr.aria-expanded]="acoesId === g.id" [attr.aria-label]="'Ações de '+g.nome" (click)="acoesId = acoesId === g.id ? null : g.id"><i class="bi bi-gear" aria-hidden="true"></i></button>
+            <div *ngIf="acoesId === g.id" class="acoes-lista"><button type="button" (click)="editar(g)"><i class="bi bi-pencil"></i> Editar</button><button type="button" (click)="mostrarQr(g)"><i class="bi bi-qr-code"></i> QR Code</button><button type="button" (click)="novo(g)"><i class="bi bi-copy"></i> Duplicar</button><button type="button" (click)="alternarAtivo(g)">{{ g.ativo ? 'Desativar' : 'Reativar' }}</button></div>
+          </div>
+        </div>
+      </ng-container>
+      <section class="cadastro-card qr" *ngIf="qrGabarito as g">
+        <div class="cadastro-card__cabecalho"><div class="cadastro-card__icone"><i class="bi bi-qr-code" aria-hidden="true"></i></div><div><h3>{{ g.nome }}</h3><p>Identificação do gabarito</p></div></div>
+        <p *ngIf="gerandoQr">Gerando QR Code...</p>
+        <img *ngIf="qrImagem" [src]="qrImagem" alt="QR Code de teste do gabarito" width="240" height="240">
+        <small>Identificador: {{ g.id }}</small>
+        <div class="rodape-qr" *ngIf="qrImagem"><a class="cadastro-btn cadastro-btn-secundario" [href]="qrImagem" [attr.download]="'gabarito-teste-'+g.id+'.png'"><i class="bi bi-download"></i> Baixar PNG</a><button type="button" class="cadastro-btn cadastro-btn-primary" (click)="baixarPdfQr()"><i class="bi bi-file-earmark-pdf"></i> Baixar PDF para imprimir</button></div>
+      </section>
+      <ng-container *ngIf="rascunho as r">
+        <section class="cadastro-card" *ngIf="!leitorAberto">
+          <div class="cadastro-card__cabecalho"><div class="cadastro-card__icone"><i class="bi bi-clipboard-check" aria-hidden="true"></i></div><div><h3>Dados do gabarito</h3><p>Informe a identificação e as respostas oficiais.</p></div></div>
+          <div class="campos"><label>Nome do gabarito<input [(ngModel)]="r.nome" maxlength="120" placeholder="Ex.: AV10 ou Prova de maio"></label><label>Descrição (opcional)<input [(ngModel)]="r.descricao" maxlength="500"></label><label class="check"><input type="checkbox" [(ngModel)]="r.ativo"> Ativo</label></div>
+        </section>
+        <section class="cadastro-card">
+          <div class="cadastro-card__cabecalho barra"><div class="titulo-secao"><div class="cadastro-card__icone"><i class="bi bi-list-check" aria-hidden="true"></i></div><div><h3>Respostas oficiais</h3><p>{{ preenchidas }}/40 respostas</p></div></div><button type="button" class="cadastro-btn cadastro-btn-primary" *ngIf="!leitorAberto" (click)="abrirLeitor()"><i class="bi bi-camera"></i> Ler cartão</button><button type="button" class="cadastro-btn cadastro-btn-secundario" *ngIf="leitorAberto" (click)="leitorAberto = false">Cancelar leitura</button></div>
+          <div *ngIf="leitorAberto" class="leitor"><p>A confirmação substituirá as respostas deste rascunho.</p><tcx-leitor-gabarito (leituraConcluida)="receberLeitura($event)"></tcx-leitor-gabarito></div>
+          <div class="questoes" *ngIf="!leitorAberto"><div class="questao" *ngFor="let q of questoes" [class.pendente]="r.avisos[q-1]"><strong>{{ q | number:'2.0-0' }}</strong><div class="alternativas" role="group" [attr.aria-label]="'Questão '+q"><button type="button" *ngFor="let a of alternativas" [class.ativo]="r.respostas[q-1] === a" [attr.aria-pressed]="r.respostas[q-1] === a" (click)="marcar(q,a)">{{ a }}</button></div><small *ngIf="r.avisos[q-1]">{{ r.avisos[q-1] }}</small></div></div>
+        </section>
+      </ng-container>
+    </div>
+  </div>
+  <div class="rodape-pagina" *ngIf="mensagem || (rascunho && !leitorAberto)">
+    <p class="mensagem" role="status" *ngIf="mensagem">{{ mensagem }}</p>
+    <ng-container *ngIf="rascunho as r">
+      <div class="cadastro-acoes" *ngIf="!leitorAberto"><button type="button" class="cadastro-btn cadastro-btn-secundario" (click)="cancelar()"><i class="bi bi-arrow-left"></i> Voltar</button><button type="button" class="cadastro-btn cadastro-btn-primary" (click)="salvar()" [disabled]="preenchidas !== 40 || !r.nome.trim()"><i class="bi bi-check-lg"></i> Salvar nesta sessão</button></div>
+    </ng-container>
+  </div>
+</div>

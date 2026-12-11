@@ -160,6 +160,11 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/selecao-setor.component').then(m => m.SelecaoSetorComponent),
         canActivate: [AuthGuard],
       },
+      {
+        path: 'gabaritos-oficiais',
+        loadComponent: () => import('./pages/configuracoes/gabaritos-oficiais/gabaritos-oficiais.component').then(m => m.GabaritosOficiaisComponent),
+        canActivate: [AuthGuard, gestaoGlobalGuard],
+      },
       { path: '**', redirectTo: 'login' },
     ],
   },

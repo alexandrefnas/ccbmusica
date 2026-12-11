@@ -1,0 +1,90 @@
+import type { Alternativa, RespostaLida } from './gabarito-omr';
+
+export interface GabaritoOficial {
+  id: string;
+  nome: string;
+  descricao: string;
+  ativo: boolean;
+  /** Respostas na ordem das questões 1 a 40. */
+  respostas: readonly Alternativa[];
+}
+
+type StatusCorrecao = 'acerto' | 'erro' | 'em-branco' | 'multipla' | 'duvidosa';
+
+export interface ResultadoCorrecao {
+  acertos: number;
+  erros: number;
+  emBranco: number;
+  multiplas: number;
+  duvidosas: number;
+  total: number;
+  nota: number | null;
+  questoes: { questao: number; esperada: Alternativa; resposta: Alternativa | null; status: StatusCorrecao }[];
+}
+
+const TOTAL = 40;
+const alternativaValida = (valor: unknown): valor is Alternativa =>
+  valor === 'A' || valor === 'B' || valor === 'C' || valor === 'D';
+
+export function validarGabaritoOficial(valor: unknown): valor is GabaritoOficial {
+  if (!valor || typeof valor !== 'object') return false;
+  const g = valor as Partial<GabaritoOficial>;
+  return typeof g.id === 'string' && /^[a-f0-9]{32}$/.test(g.id) &&
+    typeof g.nome === 'string' && g.nome.trim().length > 0 && g.nome.length <= 120 &&
+    typeof g.descricao === 'string' && g.descricao.length <= 500 &&
+    typeof g.ativo === 'boolean' &&
+    Array.isArray(g.respostas) && g.respostas.length === TOTAL &&
+    Array.from(g.respostas).every(alternativaValida);
+}
+
+/** Corrige sem gravar dados. Uma questão duvidosa impede a nota final. */
+export function corrigirGabaritoOficial(
+  gabarito: GabaritoOficial,
+  leitura: readonly RespostaLida[],
+  notaMaxima: number,
+): ResultadoCorrecao {
+  if (!validarGabaritoOficial(gabarito)) throw new Error('Gabarito oficial inválido ou incompleto.');
+  if (!Number.isFinite(notaMaxima) || notaMaxima <= 0) throw new Error('Nota máxima inválida.');
+  if (!Array.isArray(leitura) || leitura.length !== TOTAL) throw new Error('A leitura deve conter 40 questões.');
+
+  const porQuestao = new Map<number, RespostaLida>();
+  for (const item of leitura) {
+    if (!item || !Number.isInteger(item.questao) || item.questao < 1 || item.questao > TOTAL || porQuestao.has(item.questao)) {
+      throw new Error('Questão ausente, inválida ou duplicada na leitura.');
+    }
+    if (item.status === 'marcada' ? !alternativaValida(item.resposta) :
+      !['em-branco', 'multipla', 'duvidosa'].includes(item.status) || item.resposta !== null) {
+      throw new Error('Resposta incompatível com a classificação da questão.');
+    }
+    porQuestao.set(item.questao, item);
+  }
+
+  const resultado: ResultadoCorrecao = {
+    acertos: 0, erros: 0, emBranco: 0, multiplas: 0, duvidosas: 0,
+    total: TOTAL, nota: null, questoes: [],
+  };
+  for (let questao = 1; questao <= TOTAL; questao++) {
+    const item = porQuestao.get(questao)!;
+    const esperada = gabarito.respostas[questao - 1];
+    const status: StatusCorrecao = item.status === 'marcada'
+      ? (item.resposta === esperada ? 'acerto' : 'erro') : item.status;
+    switch (status) {
+      case 'acerto': resultado.acertos++; break;
+      case 'erro': resultado.erros++; break;
+      case 'em-branco': resultado.emBranco++; break;
+      case 'multipla': resultado.multiplas++; break;
+      case 'duvidosa': resultado.duvidosas++; break;
+    }
+    resultado.questoes.push({ questao, esperada, resposta: item.resposta, status });
+  }
+  if (resultado.duvidosas === 0) {
+    resultado.nota = Number(((resultado.acertos / TOTAL) * notaMaxima).toFixed(2));
+  }
+  return resultado;
+}
+
+/** O identificador não depende do nome, período ou respostas. */
+export function conteudoQrGabarito(id: string): string {
+  if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Identificador inválido.');
+  return `CCBMUSICA:GAB:${id}`;
+}
