@@ -1,12 +1,12 @@
 <div class="omr-ui">
   <header class="omr-header">
     <div><h2>{{ lendoQr ? 'Identificar prova' : 'Leitor de gabarito' }}</h2><p aria-live="polite">{{ mensagem }}</p></div>
-    <span *ngIf="leituraPronta" class="omr-ok">40 questões</span>
+    <span *ngIf="leituraPronta" class="omr-ok">{{ quantidadeQuestoes }} questões</span>
   </header>
   <section *ngIf="identificarGabarito" class="omr-correcao" aria-label="Identificação da prova">
     <h3>{{ lendoQr ? '1. Identificar a prova' : '2. Ler cartão-resposta' }}</h3>
     <ng-container *ngIf="gabaritoCorrecao as g; else identificarProva">
-      <strong>Gabarito selecionado: {{ g.nome }}</strong>
+      <strong>Gabarito selecionado: {{ g.nome }} · {{ g.respostas.length }} questões</strong>
       <p>O mesmo gabarito será usado no próximo cartão até você trocá-lo.</p>
       <button type="button" class="buttons" [disabled]="processando || abrindoCamera || cameraAtiva || qrConsultando" (click)="trocarGabarito()"><i class="bi bi-qr-code"></i> Trocar gabarito oficial</button>
     </ng-container>
@@ -63,10 +63,10 @@
         <p *ngIf="c.nota !== null">Aproveitamento: <strong>{{ c.nota | number:'1.0-2' }}%</strong></p>
         <p *ngIf="c.duvidosas" class="omr-doubt">{{ c.duvidosas }} duvidosa(s). Confira ou refaça a leitura antes de confirmar.</p>
       </ng-container>
-      <p class="omr-legend">Conferência apenas. A nota oficial ainda não é lançada nesta etapa.</p>
+      <p class="omr-legend">Confira as respostas antes de prosseguir para o lançamento da nota.</p>
     </section>
     <h3>Conferir respostas</h3>
-    <div class="omr-grid">
+    <div class="omr-grid" [style.--omr-linhas]="(respostas.length + respostas.length % 2) / 2">
       <div *ngFor="let r of respostas" [class.omr-multi]="r.status === 'multipla'" [class.omr-doubt]="r.status === 'duvidosa'" [attr.title]="r.status"><small>{{ r.questao }}</small><b>{{ r.resposta ?? (r.status === 'multipla' ? 'M' : r.status === 'duvidosa' ? '?' : '—') }}</b></div>
     </div>
     <p class="omr-legend">M = múltipla · ? = duvidosa · — = em branco</p>

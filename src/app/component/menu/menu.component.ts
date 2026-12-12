@@ -119,8 +119,8 @@ export class MenuComponent {
         { titulo: 'Cadastros', itens: ativo ? filtrar(this.cadastros) : [] },
         { titulo: 'Avaliações', itens: ativo ? filtrar(this.avaliacoes) : [] },
         { titulo: 'Relatórios', itens: ativo ? filtrar(this.relatorios) : [] },
-        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores'))) },
-        { titulo: 'Gestão', itens: acesso.global ? [...(!ativo ? [{ label: 'Gestores', rota: '/gestores', tabela: '', icon: 'bi bi-shield-lock' }] : []), { label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: '', icon: 'bi bi-clipboard-check' }] : [] },
+        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs', 'usuarios'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores'))) },
+        { titulo: 'Gestão', itens: [...(usuario?.acessos?.gabaritos?.read === true ? [{ label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: 'gabaritos', icon: 'bi bi-clipboard-check' }] : [])] },
         { titulo: 'Conta', itens: usuario ? this.outros : [] }
       ].filter(g => g.itens.length);
       const base = { ativo, selecionar, grupos, titulo: ativo ? 'Setor ativo' : acesso.global ? 'Gestão global' : 'Setores autorizados' };

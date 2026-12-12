@@ -4,6 +4,8 @@ import { Injectable } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
 import {
   addDoc,
+  arrayUnion,
+  arrayRemove,
   collection,
   collectionData,
   writeBatch,
@@ -662,8 +664,19 @@ export class FirestoreService {
   // SETORES
 
   async addSetor(dados: Setor) {
-    if (this.authService.globalAutorizado)
-      return this.criarComLog<Setor>('setores', dados);
+    const global = this.authService.globalAutorizado;
+    dados = { ...dados, nomeCidade: dados.nomeCidade.trim(), estado: dados.estado.trim() };
+    const indice = this.indiceCidadeSetor(dados);
+    if (global) {
+      const ref = doc(collection(this.firestore, 'setores'));
+      const registro = { ...dados, id: ref.id };
+      const batch = writeBatch(this.firestore);
+      batch.set(ref, registro);
+      batch.set(indice, { setores: arrayUnion(ref.id) }, { merge: true });
+      this.registrarLog(batch, { colecao: 'setores', documentoId: ref.id, acao: 'cadastro', dadosDepois: registro });
+      await batch.commit();
+      return ref;
+    }
     const uid = this.auth.currentUser?.uid;
     if (!uid || this.authService.usuario?.perfil !== 'gestor')
       throw new Error('Cadastro de setor não autorizado.');
@@ -678,6 +691,7 @@ export class FirestoreService {
       if (!ids.length) throw new Error('Gestor sem vínculos válidos.');
       const registro = { ...dados, id: ref.id };
       tx.set(ref, registro);
+      tx.set(indice, { setores: arrayUnion(ref.id) }, { merge: true });
       tx.update(usuario, { idSetores: [...ids, ref.id] });
       this.registrarLog(tx, { colecao: 'setores', documentoId: ref.id,
         acao: 'cadastro', dadosDepois: registro });
@@ -685,40 +699,44 @@ export class FirestoreService {
     return ref;
   }
 
-  getSetor(): Observable<Setor[]> {
-    return combineLatest([
-      this.authService.getUsuarioAtualObservable(),
-      this.gestao.acesso$,
-    ]).pipe(
-      switchMap(([usuario, acesso]) => {
-        if (!usuario) return of([] as Setor[]);
-        if (acesso.global)
-          return collectionData(collection(this.firestore, 'setores'), {
-            idField: 'id',
-          }) as Observable<Setor[]>;
-        const ids = this.contexto.setoresAutorizados;
-        return ids.length
-          ? combineLatest(
-              [...new Set(ids)].map(
-                (id) =>
-                  docData(doc(this.firestore, 'setores', id as string), {
-                    idField: 'id',
-                  }) as Observable<Setor | undefined>,
-              ),
-            ).pipe(
-              map((lista) => lista.filter((item): item is Setor => !!item)),
-            )
-          : of([] as Setor[]);
-      }),
-    );
+  getSetor(): Observable<Setor[]> { return this.contexto.setores$; }
+
+  private indiceCidadeSetor(dados: { nomeCidade: string; estado: string }) {
+    const cidade = `${dados.nomeCidade.trim()} - ${dados.estado.trim()}`;
+    if (!dados.nomeCidade.trim() || !dados.estado.trim() || cidade.length > 150 || cidade.includes('/'))
+      throw new Error('Cidade ou UF inválida.');
+    return doc(this.firestore, 'cidadesGabaritos', cidade);
   }
 
   async updateSetor(id: string, dados: Partial<Setor>) {
-    return this.atualizarComLog<Setor>('setores', id, dados);
+    const ref = doc(this.firestore, 'setores', id);
+    await runTransaction(this.firestore, async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error('Setor inexistente.');
+      const antes = snap.data() as Setor;
+      const depois = { ...antes, ...dados, nomeCidade: (dados.nomeCidade ?? antes.nomeCidade).trim(), estado: (dados.estado ?? antes.estado).trim() };
+      const origem = this.indiceCidadeSetor(antes), destino = this.indiceCidadeSetor(depois);
+      if (origem.path !== destino.path) {
+        if (!this.authService.globalAutorizado) throw new Error('Apenas a gestão global pode alterar a cidade ou UF.');
+        tx.set(origem, { setores: arrayRemove(id) }, { merge:true });
+        tx.set(destino, { setores: arrayUnion(id) }, { merge:true });
+      }
+      const patch = { ...dados, nomeCidade: depois.nomeCidade, estado: depois.estado };
+      tx.update(ref, patch);
+      this.registrarLog(tx, { colecao:'setores', documentoId:id, acao:'alteracao', dadosAntes:antes, dadosDepois:patch });
+    });
   }
 
   async deleteSetor(id: string) {
-    return this.excluirComLog('setores', id);
+    const ref = doc(this.firestore, 'setores', id);
+    await runTransaction(this.firestore, async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error('Setor inexistente.');
+      const antes = snap.data() as Setor;
+      tx.set(this.indiceCidadeSetor(antes), { setores: arrayRemove(id) }, { merge:true });
+      tx.delete(ref);
+      this.registrarLog(tx, { colecao:'setores', documentoId:id, acao:'exclusao', dadosAntes:antes });
+    });
   }
 
   // Fim

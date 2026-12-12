@@ -18,7 +18,7 @@ import {
   Firestore,
   getDoc,
   setDoc,
-  updateDoc,
+  runTransaction,
 } from '@angular/fire/firestore';
 import { User } from '@angular/fire/auth';
 import { Router } from '@angular/router';
@@ -67,6 +67,7 @@ export interface Acessos {
   exames?: PermissoesCRUD;
   solicitacoes?: PermissoesCRUD;
   logs: PermissoesCRUD;
+  gabaritos?: PermissoesCRUD;
 }
 
 export interface Usuarios {
@@ -76,9 +77,19 @@ export interface Usuarios {
   perfil: string;
   idSetor?: string;
   idSetores?: string[];
+  /** Campo legado, mantido apenas para leitura de cadastros anteriores. */
+  cidadeGabaritos?: string;
+  cidadesGabaritos?: string[];
   igrejasPorSetor?: Record<string, string>;
   idComum?: string;
   acessos?: Acessos;
+}
+
+/** Autorização municipal explícita; nunca inferida dos setores selecionados. */
+export function cidadesGabaritosDoUsuario(u: Usuarios | null | undefined): string[] {
+  if (u?.perfil !== 'gestor') return [];
+  const ids = Array.isArray(u.cidadesGabaritos) ? u.cidadesGabaritos : u.cidadeGabaritos ? [u.cidadeGabaritos] : [];
+  return [...new Set(ids.filter(c => typeof c === 'string' && !!c && c.length <= 150 && !c.includes('/') && c !== '.' && c !== '..'))].sort();
 }
 
 @Injectable({
@@ -202,6 +213,8 @@ export class AuthService {
 
     if (!usuario) return false;
 
+    // Gabaritos exige CRUD explícito, inclusive para gestores.
+    if (tabela === 'gabaritos') return usuario.acessos?.gabaritos?.[tipo] === true && (tipo === 'read' || usuario.acessos?.gabaritos?.read === true);
     if (this.globalAutorizado) return true;
     if (tabela === 'setores' || tabela === 'igrejas') {
       if (tipo === 'read') return usuario.perfil === 'gestor' || usuario.acessos?.[tabela]?.read === true;
@@ -237,14 +250,32 @@ export class AuthService {
     );
   }
 
-  async updateUsuario(uid: string, dados: any) {
+  async updateUsuario(uid: string, dados: any, original?: Usuarios) {
     const ref = doc(this.firestore, 'usuarios', uid);
-
-    return await updateDoc(ref, {
-      perfil: dados.perfil,
-      idSetor: dados.idSetor || '',
-      idComum: dados.idComum || '',
-      acessos: dados.acessos,
+    return runTransaction(this.firestore, async tx => {
+      const atual = await tx.get(ref);
+      if (!atual.exists()) throw new Error('Usuário não encontrado.');
+      const antes = atual.data();
+      if (!original) {
+        // Compatibilidade com outros chamadores; não sobrescreve o CRUD de gabaritos.
+        const acessos = { ...dados.acessos };
+        if (antes['acessos']?.gabaritos !== undefined) acessos.gabaritos = antes['acessos'].gabaritos;
+        else delete acessos.gabaritos;
+        tx.update(ref, { perfil: dados.perfil, idSetor: dados.idSetor || '', idComum: dados.idComum || '', acessos });
+        return;
+      }
+      if (uid === this.usuario?.uid || original.uid !== uid) throw new Error('Operação não autorizada.');
+      if (antes['perfil'] !== original.perfil || (antes['idSetor'] ?? '') !== (original.idSetor ?? '') ||
+          JSON.stringify(antes['idSetores'] ?? []) !== JSON.stringify(original.idSetores ?? [])) throw new Error('Usuário alterado. Atualize a lista.');
+      const acessos = { ...(antes['acessos'] ?? {}) };
+      const alterados = dados.acessosAlterados as Record<string, PermissoesCRUD>;
+      for (const [modulo, crud] of Object.entries(alterados)) {
+        const anterior = original.acessos?.[modulo as keyof Acessos];
+        const corrente = acessos[modulo];
+        if (['read','create','update','delete'].some(k => corrente?.[k] !== anterior?.[k as keyof PermissoesCRUD])) throw new Error('Permissões alteradas em outra sessão.');
+        acessos[modulo] = crud;
+      }
+      tx.update(ref, { acessos, ...(dados.perfil !== antes['perfil'] ? { perfil: dados.perfil } : {}) });
     });
   }
 

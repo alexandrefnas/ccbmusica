@@ -18,7 +18,7 @@ import { Alternativa, CoordenadaBolha, RespostaLida, LARGURA_OMR, ALTURA_OMR, MA
 import { ProcessadorOMR } from './processador-omr';
 import jsQR from 'jsqr';
 import { GabaritosOficiaisService } from '../../services/gabaritos-oficiais.service';
-import { corrigirGabaritoOficial, identificadorQrGabarito } from './gabarito-oficial';
+import { corrigirGabaritoOficial, identificadorQrGabarito, conteudoQrGabarito } from './gabarito-oficial';
 import type { GabaritoOficial, ResultadoCorrecao } from './gabarito-oficial';
 export type { Alternativa, StatusLeitura, RespostaLida } from './gabarito-omr';
 
@@ -68,6 +68,11 @@ export class LeitorGabaritoComponent implements OnInit, OnDestroy {
   @Output() leituraConcluida = new EventEmitter<RespostaLida[]>();
   // Somente o leitor de exames utiliza identificação e conferência do gabarito.
   @Input() identificarGabarito = false;
+  @Input() quantidadeCadastro = 40;
+  get quantidadeQuestoes(): number {
+    return this.identificarGabarito ? (this.gabaritoCorrecao?.respostas.length ?? 40) : this.quantidadeCadastro;
+  }
+  @Input() gabaritoInicialId: string | null = null;
   private readonly repositorioGabaritos = inject(GabaritosOficiaisService);
   private cicloQr = 0;
   qrLido: string | null = null;
@@ -230,7 +235,7 @@ export class LeitorGabaritoComponent implements OnInit, OnDestroy {
 
   async atualizarCorrecao(): Promise<void> {
     const g = this.gabaritoCorrecao;
-    if (!this.identificarGabarito || !g || this.respostas.length !== 40) return;
+    if (!this.identificarGabarito || !g || this.respostas.length !== this.quantidadeQuestoes) return;
     const ciclo = ++this.cicloQr;
     const respostas = this.respostas;
     this.correcao = null;
@@ -242,6 +247,10 @@ export class LeitorGabaritoComponent implements OnInit, OnDestroy {
       if (ciclo !== this.cicloQr) return;
       if (!atual || !atual.ativo) {
         this.qrMensagem = 'Gabarito indisponível ou desativado. Troque o gabarito.';
+        return;
+      }
+      if (atual.respostas.length !== g.respostas.length || atual.respostas.some((a,i) => a !== g.respostas[i])) {
+        this.qrMensagem = 'Gabarito alterado. Troque o gabarito e refaça a leitura.';
         return;
       }
       this.gabaritoCorrecao = atual;
@@ -347,6 +356,9 @@ modoAjusteMarcadores = false;
     }
 
     void this.inicializarOpenCv();
+    if (this.identificarGabarito && this.gabaritoInicialId && /^[a-f0-9]{32}$/.test(this.gabaritoInicialId)) {
+      void this.consultarGabaritoQr(conteudoQrGabarito(this.gabaritoInicialId));
+    }
   }
 
   private async inicializarOpenCv(): Promise<void> {
@@ -374,7 +386,7 @@ modoAjusteMarcadores = false;
   private leiturasEstaveis = 0;
   abrindoCamera = false;
   confirmada = false;
-  get leituraPronta(): boolean { return this.respostas.length === 40 && !this.processando; }
+  get leituraPronta(): boolean { return this.respostas.length === this.quantidadeQuestoes && !this.processando; }
   get quantidadeMarcadas(): number { return this.respostas.filter(r => r.status === 'marcada').length; }
   get quantidadeMultiplas(): number { return this.respostas.filter(r => r.status === 'multipla').length; }
   get quantidadeDuvidosas(): number { return this.respostas.filter(r => r.status === 'duvidosa').length; }
@@ -495,7 +507,7 @@ modoAjusteMarcadores = false;
       visual = processadas.visual;
       binaria = processadas.binaria;
       const respostas = this.lerRespostas(binaria);
-      if (respostas.length !== 40) throw new Error('Leitura incompleta.');
+      if (respostas.length !== this.quantidadeQuestoes) throw new Error('Leitura incompleta.');
       const assinatura = respostas.map(r => `${r.questao}:${r.status}:${r.resposta ?? '-'}`).join('|');
       const m = this.ultimosMarcadores as {superiorEsquerdo: PontoMarcador; superiorDireito: PontoMarcador; inferiorEsquerdo: PontoMarcador; inferiorDireito: PontoMarcador} | null;
       if (!m) throw new Error('Marcadores ausentes.');
@@ -639,7 +651,7 @@ this.zoomMarcadores = 1;
       this.mensagem = this.usouCorrecaoPerspectiva
         ? 'Leitura concluída com correção pelos marcadores.'
         : 'Leitura concluída sem correção de perspectiva.';
-      if (this.identificarGabarito && this.respostas.length === 40) void this.atualizarCorrecao();
+      if (this.identificarGabarito && this.respostas.length === this.quantidadeQuestoes) void this.atualizarCorrecao();
     } catch (erro) {
       console.error('Erro ao analisar imagem:', erro);
 
@@ -656,6 +668,7 @@ this.zoomMarcadores = 1;
 
   private desenharAreasLeituraColoridas(imagem: any): void {
     for (const bolha of this.coordenadasBolhas) {
+      if (bolha.questao > this.quantidadeQuestoes) continue;
       this.cv.circle(
         imagem,
         new this.cv.Point(Math.round(bolha.x), Math.round(bolha.y)),
@@ -2905,7 +2918,7 @@ aoPressionarTecla(
   }
 
   private lerRespostas(imagemBinaria: any): RespostaLida[] {
-    return new ProcessadorOMR(this.cv, this.coordenadasBolhas).lerRespostas(imagemBinaria);
+    return new ProcessadorOMR(this.cv, this.coordenadasBolhas).lerRespostas(imagemBinaria, this.quantidadeQuestoes);
   }
 
   private carregarOpenCv(): Promise<void> {

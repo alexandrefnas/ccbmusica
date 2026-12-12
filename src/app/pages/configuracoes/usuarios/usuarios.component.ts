@@ -33,6 +33,8 @@ import {
 } from '../../../services/firestore.service';
 import { AlertService } from '../../../services/alert.service';
 import { ContextoSetorService } from '../../../services/contexto-setor.service';
+import { GestoresComponent } from '../gestores.component';
+import { AbrangenciaGabaritosService } from '../../../services/abrangencia-gabaritos.service';
 
 @Component({
   selector: 'tcx-usuarios',
@@ -44,6 +46,7 @@ import { ContextoSetorService } from '../../../services/contexto-setor.service';
     TextComponent,
     SelectComponent,
     TableComponent,
+    GestoresComponent,
   ],
   templateUrl: './usuarios.component.html',
   styleUrl: './usuarios.component.css',
@@ -90,6 +93,7 @@ export class UsuariosComponent implements OnInit {
     'setores',
     'usuarios',
     'logs',
+    'gabaritos',
   ];
 
   modulos: Modulo[] = [];
@@ -102,6 +106,17 @@ export class UsuariosComponent implements OnInit {
   ignorarMudancaPerfil = false;
   houveAlteracao = false;
   private valorOriginalFormulario = '';
+  get gestaoGlobal(): boolean { return this.auth.globalAutorizado; }
+  get setorSelecionado(): boolean { return !!this.contexto.idSetor; }
+  get perfilProtegido(): boolean { return this.dadosParaEditar?.perfil === 'gestor' || this.dadosParaEditar?.perfil === 'admin'; }
+  private podeConcederGabaritos(): boolean {
+    const alvo = this.dadosParaEditar as Usuarios | null;
+    if (!alvo || !this.abrangencia.podeConceder(alvo)) return false;
+    if (this.gestaoGlobal || Array.isArray(this.auth.usuario?.cidadesGabaritos) || !this.abrangencia.cidadesGestor.length) return true;
+    const ids = alvo.idSetores?.length ? alvo.idSetores : alvo.idSetor ? [alvo.idSetor] : [];
+    return ids.every(id => this.listaSetores.some(s => s.id === id && this.abrangencia.cidadesGestor.includes(this.abrangencia.cidadeSetor(s))));
+  }
+
 
   listaTipoUsuario = LISTA_TIPO_USUARIO;
 
@@ -163,6 +178,7 @@ export class UsuariosComponent implements OnInit {
     private firestoreService: FirestoreService,
     private alertService: AlertService,
     private contexto: ContextoSetorService,
+    private abrangencia: AbrangenciaGabaritosService,
   ) {
     // this.dadosForms = this.fb.group({
     //   nome: ['', Validators.required],
@@ -259,12 +275,22 @@ export class UsuariosComponent implements OnInit {
 
     if (!logado || !acessosGroup) return;
 
-    // Admin pode alterar tudo
-    if (this.auth.globalAutorizado || logado.perfil === 'gestor') return;
+    const grupoGabaritos = acessosGroup.get('gabaritos');
+    if (this.podeConcederGabaritos()) grupoGabaritos?.enable({ emitEvent: false });
+    else grupoGabaritos?.disable({ emitEvent: false });
+    if (this.auth.globalAutorizado) return;
+    if (logado.perfil === 'gestor') {
+      for (const modulo of this.todosModulos) {
+        if (modulo !== 'gabaritos') acessosGroup.get(modulo)?.disable({ emitEvent: false });
+      }
+      this.getControl('perfil')?.disable({ emitEvent: false });
+      return;
+    }
 
     const acessosLogado = this.getAcessosLogado();
 
     this.todosModulos.forEach((modulo) => {
+      if (modulo === 'gabaritos') return;
       const grupo = acessosGroup.get(modulo) as FormGroup;
       if (!grupo) return;
 
@@ -339,10 +365,9 @@ export class UsuariosComponent implements OnInit {
         // this.dadosForms.patchValue({
         //   acessos: JSON.parse(JSON.stringify(config.acessos)),
         // });
-        const acessosLimitados = this.limitarAcessosPeloUsuarioLogado(
-          config.acessos,
-        );
+        const acessosLimitados = { ...this.limitarAcessosPeloUsuarioLogado(config.acessos) };
 
+        delete acessosLimitados.gabaritos;
         this.dadosForms.patchValue({
           acessos: acessosLimitados,
         });
@@ -367,7 +392,7 @@ export class UsuariosComponent implements OnInit {
   }
 
   usuarioEhAdmin(): boolean {
-    return false;
+    return this.gestaoGlobal && this.cadastrar && !this.setorSelecionado;
   }
 
   buttonClick(): void {
@@ -525,7 +550,7 @@ export class UsuariosComponent implements OnInit {
     );
   }
 
-  carregarModulosPermitidosParaEdicao(perfilEditado: Perfil): void {
+  carregarModulosPermitidosParaEdicao(_perfilEditado: Perfil): void {
     const logado = this.auth.usuario;
 
     if (!logado) {
@@ -539,12 +564,7 @@ export class UsuariosComponent implements OnInit {
       return;
     }
 
-    const acessosPadrao = TIPO_PERFIL[perfilEditado]?.acessos;
-
-    // Regional/secretário só veem módulos onde o perfil editado tem read: true
-    this.modulos = this.todosModulos.filter((modulo) => {
-      return acessosPadrao?.[modulo]?.read === true;
-    });
+    this.modulos = [...this.todosModulos];
   }
 
   private mesclarAcessosPermitidos(
@@ -600,8 +620,8 @@ export class UsuariosComponent implements OnInit {
 
     if (!logado) return false;
 
-    // Admin vê todos
-    if (this.auth.globalAutorizado || logado.perfil === 'gestor') return usuario.idSetor === this.contexto.idSetor && this.podeGerenciarPerfil(usuario.perfil);
+    if (this.auth.globalAutorizado) return true;
+    if (logado.perfil === 'gestor') return usuario.idSetor === this.contexto.idSetor && this.podeGerenciarPerfil(usuario.perfil);
 
     // Só admin vê usuários admin
     if (usuario.perfil === 'admin') return false;
@@ -635,6 +655,8 @@ export class UsuariosComponent implements OnInit {
 
     if (!logado) return false;
     if (!this.liberaEditar) return false;
+    if (!usuario.uid || usuario.uid === logado.uid) return false;
+    if (this.gestaoGlobal) return true;
 
     if (!this.podeVerUsuario(usuario)) return false;
 
@@ -651,8 +673,8 @@ export class UsuariosComponent implements OnInit {
 
     const usuarioLogado = this.auth.usuario;
 
-    const idSetorFinal = this.contexto.idSetor || '';
-    if (!idSetorFinal || !this.contexto.podeEntrar(idSetorFinal)) { this.carregando = false; return; }
+    const idSetorFinal = this.contexto.idSetor || (this.gestaoGlobal ? this.dadosForms.value.idSetor : '') || '';
+    if (!idSetorFinal || !this.contexto.podeEntrar(idSetorFinal)) { this.carregando = false; this.alertService.aviso('Selecione o setor.'); return; }
     let idComumFinal = this.dadosForms.value.idComum || '';
 
     if (!this.auth.globalAutorizado) {
@@ -712,42 +734,36 @@ export class UsuariosComponent implements OnInit {
   }
 
   async salvar(): Promise<void> {
-    if (!this.dadosParaEditar?.uid || !this.podeEditarUsuario(this.dadosParaEditar) || !this.podeGerenciarPerfil(this.dadosForms.getRawValue().perfil)) return;
-
-    const mensagem = `Deseja realmente alterar o acesso do usuários ${this.dadosParaEditar.nome}?`;
-    // if (!confirmarAcao(mensagem)) return;
-    if (!(await this.alertService.confirmar(mensagem))) return;
-
-    // const dadosAtualizados = this.dadosForms.value;
-    const dadosAtualizados = this.dadosForms.getRawValue();
-    dadosAtualizados.idSetor = this.contexto.idSetor;
-
-    // dadosAtualizados.acessos = this.limitarAcessosPeloUsuarioLogado(
-    //   dadosAtualizados.acessos,
-    // );
-    dadosAtualizados.acessos = this.mesclarAcessosPermitidos(
-      this.dadosParaEditar.acessos,
-      dadosAtualizados.acessos,
-    );
+    const alvo = this.dadosParaEditar as Usuarios | null;
+    if (!alvo?.uid || !this.podeEditarUsuario(alvo) || !this.houveAlteracao || this.carregando) return;
+    const dados = this.dadosForms.getRawValue();
+    const anterior = JSON.parse(this.valorOriginalFormulario);
+    const perfil = this.perfilProtegido || !this.gestaoGlobal ? alvo.perfil : dados.perfil;
+    if (perfil !== alvo.perfil && !this.podeGerenciarPerfil(perfil)) return;
+    const alterados: Record<string, PermissoesCRUD> = {};
+    for (const modulo of this.todosModulos) {
+      const valor = dados.acessos[modulo] as PermissoesCRUD;
+      if (JSON.stringify(valor) === JSON.stringify(anterior.acessos[modulo])) continue;
+      if (modulo === 'gabaritos') {
+        if (!this.podeConcederGabaritos() || (!valor.read && (valor.create || valor.update || valor.delete))) {
+          this.alertService.aviso('Confira as permissões de Gabaritos.'); return;
+        }
+      } else if (!this.gestaoGlobal) {
+        this.alertService.aviso('Somente a gestão global pode alterar os demais módulos.'); return;
+      }
+      alterados[modulo] = valor;
+    }
+    if (!Object.keys(alterados).length && perfil === alvo.perfil) return;
+    this.carregando = true;
     try {
-      await this.auth.updateUsuario(this.dadosParaEditar.uid, dadosAtualizados);
-
-      this.snackBar.open('Atualizado com sucesso!', 'Fechar', {
-        duration: 3000,
-      });
-      this.valorOriginalFormulario = JSON.stringify(
-        this.dadosForms.getRawValue(),
-      );
-      this.dadosForms.markAsPristine();
-      this.houveAlteracao = false;
-
-      // this.liberacoes = false;
+      if (!(await this.alertService.confirmar(`Deseja realmente alterar o acesso de ${alvo.nome}?`))) return;
+      await this.auth.updateUsuario(alvo.uid, { perfil, acessosAlterados: alterados }, alvo);
+      this.snackBar.open('Atualizado com sucesso!', 'Fechar', { duration: 3000 });
       this.voltarParaLista();
     } catch (error) {
-      this.snackBar.open('Erro ao atualizar usuário', 'Fechar', {
-        duration: 3000,
-      });
-    }
+      console.error(error);
+      this.snackBar.open('Erro ao atualizar usuário. Confira as permissões e atualize a lista.', 'Fechar', { duration: 3000 });
+    } finally { this.carregando = false; }
   }
 
   // editar(select: Usuarios): void {
@@ -802,6 +818,7 @@ export class UsuariosComponent implements OnInit {
   // }
 
   editar(select: Usuarios): void {
+    if (!this.podeEditarUsuario(select)) return;
     this.cadastrar = false;
     this.liberacoes = true;
 
@@ -815,6 +832,7 @@ export class UsuariosComponent implements OnInit {
       idSetor: [''],
       idComum: [''],
       acessos: this.fb.group({
+        gabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         candidatos: this.fb.group({
           read: [false],
           create: [false],
@@ -886,7 +904,7 @@ export class UsuariosComponent implements OnInit {
         perfil: select.perfil,
         idSetor: select.idSetor || '',
         idComum: select.idComum || '',
-        acessos: select.acessos ?? TIPO_PERFIL[select.perfil as Perfil].acessos,
+        acessos: select.acessos ?? {},
       },
       { emitEvent: false }, // 💥 ISSO resolve tudo
     );
@@ -905,6 +923,10 @@ export class UsuariosComponent implements OnInit {
 
     this.aplicarRegraReadFalse();
     this.bloquearPermissoesNaoPermitidas();
+    if (this.perfilProtegido || !this.gestaoGlobal) this.getControl('perfil').disable({ emitEvent: false });
+    if (!this.gestaoGlobal && this.auth.usuario?.perfil !== 'gestor') {
+      this.dadosForms.get('acessos')?.disable({ emitEvent: false });
+    }
 
     this.listaComunsSelect = this.listaComuns
       .filter((c) => c.idSetor === select.idSetor)

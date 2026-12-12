@@ -1,5 +1,7 @@
 import { inject, Injectable } from '@angular/core';
-import { BehaviorSubject, combineLatest } from 'rxjs';
+import { BehaviorSubject, combineLatest, of, switchMap, map, catchError, shareReplay } from 'rxjs';
+import { Firestore, collection, collectionData, doc, docData, query, where } from '@angular/fire/firestore';
+import type { Setor } from './firestore.service';
 import { AuthService, Usuarios } from './auth.service';
 import { GestaoGlobalService } from './gestao-global.service';
 
@@ -9,6 +11,8 @@ export class ContextoSetorService {
   private gestao = inject(GestaoGlobalService);
   private usuario: Usuarios | null = null;
   private global = false;
+  private db = inject(Firestore);
+  private setores: Setor[] = [];
   private chave = '';
   private ativo = new BehaviorSubject<string | null>(null);
   readonly setorAtivo$ = this.ativo.asObservable();
@@ -16,28 +20,62 @@ export class ContextoSetorService {
     return this.ativo.value;
   }
 
-  get setoresAutorizados(): string[] {
-    const u = this.usuario;
-    if (!u) return [];
-    if (this.restritoComum)
-      return [
-        ...new Set([
-          ...(u.idSetor && u.idComum ? [u.idSetor] : []),
-          ...Object.keys(u.igrejasPorSetor ?? {}).filter(
-            (id) => !!u.igrejasPorSetor?.[id],
-          ),
-        ]),
-      ];
-    if (!['gestor', 'regional', 'secretario'].includes(u.perfil)) return [];
-    return [
-      ...new Set(
-        u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : [],
-      ),
-    ];
+  get setoresAutorizados(): string[] { return this.setores.map(s => s.id!); }
+  get podeSelecionar(): boolean {
+    return this.global || this.setoresAutorizados.length > 1 ||
+      (this.usuario?.perfil === 'gestor' && (this.usuario.cidadesGabaritos?.length ?? 0) > 0);
   }
- get podeSelecionar(): boolean {
-  return this.global || this.setoresAutorizados.length > 1;
-}
+
+  private consultarSetores(u: Usuarios | null, global: boolean) {
+    const ref = collection(this.db, 'setores');
+    if (!u) return of([] as Setor[]);
+    if (global) return collectionData(ref, { idField: 'id' }) as import('rxjs').Observable<Setor[]>;
+    const local = ['encarregado','instrutor'].includes(u.perfil);
+    const ids = local ? [...new Set([...(u.idSetor && u.idComum ? [u.idSetor] : []), ...Object.keys(u.igrejasPorSetor ?? {}).filter(id => !!u.igrejasPorSetor?.[id])])] :
+      ['gestor','regional','secretario'].includes(u.perfil) ? [...new Set(u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : [])] : [];
+    const fontes = ids.map(id => (docData(doc(ref, id), { idField: 'id' }) as import('rxjs').Observable<Setor | undefined>).pipe(
+      map(s => s ? [s] : []), catchError(e => { console.error('Setor indisponível', id, e); return of([] as Setor[]); })));
+    // Apenas o novo campo explicitamente autorizado pelas regras V2. Legados
+    // continuam limitados aos IDs até a regularização de seus vínculos.
+    if (u.perfil === 'gestor' && Array.isArray(u.cidadesGabaritos)) {
+      for (const cidade of new Set(u.cidadesGabaritos)) {
+        if (typeof cidade !== 'string') continue;
+        const i = cidade.lastIndexOf(' - ');
+        if (i <= 0 || i + 3 >= cidade.length) continue;
+        const q = query(ref, where('nomeCidade','==',cidade.slice(0,i)), where('estado','==',cidade.slice(i+3)));
+        fontes.push((collectionData(q, { idField:'id' }) as import('rxjs').Observable<Setor[]>).pipe(
+          catchError(e => { console.error('Cidade indisponível', cidade, e); return of([] as Setor[]); })));
+      }
+    }
+    return fontes.length ? combineLatest(fontes).pipe(map(grupos => [...new Map(grupos.flat().filter(s => !!s.id).map(s => [s.id!,s])).values()])) : of([] as Setor[]);
+  }
+
+  readonly setores$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$]).pipe(
+    switchMap(([usuario, acesso]) => {
+      this.usuario = usuario ?? null;
+      this.global = acesso.global;
+      this.setores = [];
+      const chave = usuario?.uid ? `ccbmusica:setor:${usuario.uid}` : '';
+      if (chave !== this.chave) {
+        if (this.chave) sessionStorage.removeItem(this.chave);
+        this.chave = chave;
+        this.ativo.next(null);
+      }
+      return this.consultarSetores(this.usuario, this.global).pipe(
+        catchError(e => { console.error('Consulta de setores indisponível', e); return of([] as Setor[]); }));
+    }),
+    map(setores => {
+      this.setores = setores;
+      const salvo = this.chave ? sessionStorage.getItem(this.chave) : null;
+      const candidato = salvo && this.podeEntrar(salvo) && setores.some(s => s.id === salvo) ? salvo :
+        !this.podeSelecionar && setores.length === 1 ? setores[0].id! : null;
+      if (candidato !== this.ativo.value) {
+        if (candidato) this.entrar(candidato); else this.sair();
+      } else if (!candidato && this.chave) sessionStorage.removeItem(this.chave);
+      return setores;
+    }),
+    shareReplay({ bufferSize:1, refCount:true }),
+  );
   get restritoComum(): boolean {
     return (
       !this.global &&
@@ -60,32 +98,7 @@ export class ContextoSetorService {
     );
   }
 
-  constructor() {
-    combineLatest([
-      this.auth.getUsuarioAtualObservable(),
-      this.gestao.acesso$,
-    ]).subscribe(([usuario, acesso]) => {
-      this.usuario = usuario ?? null;
-      this.global = acesso.global;
-      const chave = usuario?.uid ? `ccbmusica:setor:${usuario.uid}` : '';
-      if (chave !== this.chave) {
-        if (this.chave) sessionStorage.removeItem(this.chave);
-        this.chave = chave;
-        this.ativo.next(null);
-      }
-      const salvo = chave ? sessionStorage.getItem(chave) : null;
-      const operacional =
-        !this.podeSelecionar && this.setoresAutorizados.length === 1;
-      const candidato =
-  salvo && this.podeEntrar(salvo)
-    ? salvo
-    : operacional
-      ? this.setoresAutorizados[0]
-      : null;
-      if (candidato && this.podeEntrar(candidato)) this.entrar(candidato);
-      else this.sair();
-    });
-  }
+  constructor() { this.setores$.subscribe(); }
 
   podeEntrar(idSetor: string): boolean {
     if (!idSetor || !this.usuario) return false;

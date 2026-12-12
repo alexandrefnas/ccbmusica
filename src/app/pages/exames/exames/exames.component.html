@@ -20,15 +20,6 @@
         <button
           class="buttons"
           type="button"
-          title="Lançar Nota pelo Gabarito."
-          *ngIf="usuarioEhAdmin()"
-          (click)="lancarNotaGabarito()"
-        >
-          <i class="bi bi-upc-scan"></i>
-        </button>
-        <button
-          class="buttons"
-          type="button"
           title="Filtro Status"
           (click)="(filtroStatusOp)"
         >
@@ -786,18 +777,18 @@
   </tcx-modal>
 
   <!-- LANÇAR NOTAS -->
-  <tcx-modal
+  <tcx-modal [class.modal-omr-nota]="!!correcaoOptica"
     [title]="
       'Lançar Nota - ' +
       (getNomeAluno(exameSelecionado?.idAluno || '') | slice: 0 : 12)
     "
     [visible]="mostrarModalNota"
-    (onClose)="fecharModalNota()"
+    (onClose)="solicitarFecharNota()"
   >
     <div class="templates__form">
       <form
         [formGroup]="notaForm"
-        (ngSubmit)="salvarNota()"
+        (ngSubmit)="confirmarSalvamentoNota()"
         style="width: 100%"
       >
         <div class="dados-exame-modal">
@@ -844,6 +835,12 @@
           </p>
         </div>
 
+        <div class="dados-exame-modal omr-nota-resumo" *ngIf="correcaoOptica as c">
+          <p><strong>Aluno:</strong> {{ getNomeAluno(exameSelecionado?.idAluno || '') }}</p>
+          <p><strong>Gabarito:</strong> {{ c.gabarito.nome }}</p>
+          <p><strong>Acertos:</strong> {{ c.resultado.acertos }}/{{ c.resultado.total }} · <strong>Erros:</strong> {{ c.resultado.erros }} · <strong>Em branco:</strong> {{ c.resultado.emBranco }} · <strong>Múltiplas:</strong> {{ c.resultado.multiplas }}</p>
+          <p><strong>Nota calculada:</strong> {{ c.resultado.nota }} / {{ c.notaMaxima }}</p>
+        </div>
         <!-- MOSTRAR PROFESSOR -->
         <div class="linha linhaOff">
           <div class="input-text">
@@ -856,7 +853,7 @@
             />
           </div>
           <!-- CAMPO NOTA -->
-          <div class="input-text" style="width: 25%">
+          <div class="input-text" style="width: 25%" *ngIf="!correcaoOptica">
             <tcx-text
               label="Nota"
               type="number"
@@ -881,10 +878,11 @@
 
         <!-- BOTÃO SALVAR -->
         <div class="linhaButton" style="margin-top: 20px">
-        <button class="modal-btn-cancelar" type="button" (click)="fecharModalNota()">Cancelar</button>
+        <button class="modal-btn-cancelar" type="button" [disabled]="salvandoNotaOptica" (click)="solicitarFecharNota()">Cancelar</button>
           <div class="form__button">
             <tcx-button
-              label="Salvar"
+              [label]="salvandoNotaOptica ? 'Salvando...' : 'Salvar'"
+              [disabled]="salvandoNotaOptica"
               type="submit"
               [labelOn]="true"
               icon="bi bi-floppy"
@@ -892,7 +890,7 @@
           </div>
           <div
             class="container__button"
-            *ngIf="etapaSelecionada?.nota !== null"
+            *ngIf="!correcaoOptica && etapaSelecionada?.nota !== null"
           >
             <tcx-button
               label="Excluir Nota"
@@ -999,11 +997,20 @@
 </div>
 
 <tcx-modal
-  [title]="'Leitor de Gabarito'"
-  [visible]="abrirModalLeitor"
-  (onClose)="lancarNotaGabarito()"
+  class="modal-omr-exames"
+  *ngIf="abrirModalLeitor && exameLeitor as exame"
+  [title]="'Leitor de gabarito'"
+  [visible]="true"
+  (onClose)="fecharLeitorGabarito()"
 >
   <div class="conteudo-leitor-modal">
-    <tcx-leitor-gabarito [identificarGabarito]="true" (leituraConcluida)="recebeuLeitura($event)" />
+    <div class="omr-contexto-aluno">
+      <i class="bi bi-person-vcard" aria-hidden="true"></i>
+      <div class="omr-contexto-dados">
+        <strong>{{ getNomeAluno(exame.idAluno) }}</strong>
+        <span>{{ buscarCategoriaExame(exame.categoriaExame) }} · {{ exame.status === 'recuperacao' ? 'Recuperação' : 'Parte teórica' }}</span>
+      </div>
+    </div>
+    <tcx-leitor-gabarito #leitor [identificarGabarito]="true" [gabaritoInicialId]="gabaritoUltimoId" (leituraConcluida)="recebeuLeitura($event, leitor.gabaritoCorrecao)" />
   </div>
 </tcx-modal>

@@ -38,10 +38,11 @@ export class ProcessadorOMR {
     }
   }
 
-  lerRespostas(imagemBinaria: any): RespostaLida[] {
+  lerRespostas(imagemBinaria: any, quantidade = 40): RespostaLida[] {
+    if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 40) throw new Error('Quantidade de questões inválida.');
     const resultado: RespostaLida[] = [];
 
-    for (let questao = 1; questao <= 40; questao++) {
+    for (let questao = 1; questao <= quantidade; questao++) {
       const bolhasQuestao = this.coordenadasBolhas.filter(
         (item) => item.questao === questao,
       );

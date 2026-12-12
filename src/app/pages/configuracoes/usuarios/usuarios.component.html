@@ -14,7 +14,7 @@
     </div>
 
     <div class="button-container">
-      @if (!cadastrar && !liberacoes && liberaCriar) {
+      @if (!cadastrar && !liberacoes && liberaCriar && (gestaoGlobal || setorSelecionado)) {
         <tcx-button
           label="Novo usuário"
           type="button"
@@ -43,6 +43,9 @@
     <!-- ================================================= -->
     <!-- LISTAGEM -->
     <!-- ================================================= -->
+    @if (gestaoGlobal) {
+      <div class="tela__container-principal"><tcx-gestores (editarUsuario)="editar($event)" /></div>
+    } @else {
     <div class="tela__container-principal">
       <div id="tela__container-tabela">
         <tcx-table
@@ -58,6 +61,7 @@
         />
       </div>
     </div>
+    }
   } @else if (cadastrar) {
     <!-- ================================================= -->
     <!-- CADASTRO -->
@@ -219,6 +223,9 @@
 
           <div class="form-grid">
             <div class="campo">
+              @if (perfilProtegido || !gestaoGlobal) {
+                <span>Perfil: {{ dadosParaEditar?.perfil | titlecase }}</span>
+              } @else {
               <tcx-select
                 label="Perfil"
                 placeholder=""
@@ -227,6 +234,7 @@
                 [required]="true"
                 errorMessage="Campo obrigatório"
               />
+              }
             </div>
           </div>
         </div>
@@ -286,7 +294,7 @@
                 type="submit"
                 [labelOn]="true"
                 icon="bi bi-floppy"
-                [disabled]="!houveAlteracao"
+                [disabled]="!houveAlteracao || carregando"
               />
             </div>
           </div>

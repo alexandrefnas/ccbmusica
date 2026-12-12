@@ -46,7 +46,9 @@ import { MultiSelectComponent } from '../../../component/inputs/multi-select/mul
 import {
   RespostaLida,
   LeitorGabaritoComponent,
-} from '../../../component/leitor-gabarito/leitor-gabarito.component';
+ } from '../../../component/leitor-gabarito/leitor-gabarito.component';
+import { corrigirGabaritoOficial, type GabaritoOficial, type ResultadoCorrecao } from '../../../component/leitor-gabarito/gabarito-oficial';
+import { GabaritosOficiaisService } from '../../../services/gabaritos-oficiais.service';
 
 // type ExameTabela = Exames & {
 //   idadeAluno?: string;
@@ -99,6 +101,7 @@ export class ExamesComponent implements OnInit {
     private auth: AuthService,
     private snackBar: MatSnackBar,
     private alertService: AlertService,
+    private gabaritosOficiais: GabaritosOficiaisService,
   ) {
     this.notaForm = this.fb.group({
       nota: [''],
@@ -203,12 +206,65 @@ export class ExamesComponent implements OnInit {
 
   licoesAvaliadas: LicaoAvaliada[] = [];
 
-  respostas: RespostaLida[] = [];
+  exameLeitor: ExameTabela | null = null;
+  gabaritoUltimoId: string | null = null;
+  correcaoOptica: { gabarito: GabaritoOficial; respostas: RespostaLida[]; resultado: ResultadoCorrecao; notaMaxima: number } | null = null;
+  salvandoNotaOptica = false;
 
-  recebeuLeitura(respostas: RespostaLida[]) {
-    this.respostas = respostas;
+  private exameOpticoAtual(original: ExameTabela): ExameTabela | null {
+    const atual = this.dadosTodos.find(e => e.id === original.id);
+    if (!atual || !this.podeLancarNotaOptica(atual) || atual.idAluno !== original.idAluno ||
+        atual.idSetor !== original.idSetor || atual.idComum !== original.idComum ||
+        atual.idGrupoExame !== original.idGrupoExame || atual.tipoExame !== original.tipoExame ||
+        atual.categoriaExame !== original.categoriaExame || atual.etapaAtual !== original.etapaAtual ||
+        atual.status !== original.status || JSON.stringify(atual.etapas) !== JSON.stringify(original.etapas)) return null;
+    return atual;
+  }
 
-    console.log(respostas);
+  podeLancarNotaOptica(exame: ExameTabela): boolean {
+    const config = this.buscarAvaliacaoDoGrupo(exame, exame.etapaAtual);
+    const etapa = exame.etapas?.find(e => e.ordem === exame.etapaAtual);
+    const maxima = Number(config?.notaMaxima);
+    return !!exame.id && !!etapa && exame.tipoExame === '001' && config?.nome === 'PARTE TEÓRICA' &&
+      this.podeLancarNota(exame) && this.auth.temPermissao('exames', 'read') &&
+      this.auth.temPermissao('exames', 'update') && this.auth.temPermissao('gabaritos', 'read') && Number.isFinite(maxima) && maxima > 0 &&
+      (this.estaEmRecuperacao(exame, etapa) ? etapa.notaRecuperacao == null : etapa.resultado === 'pendente' && etapa.nota == null);
+  }
+
+  recebeuLeitura(respostas: RespostaLida[], gabarito: GabaritoOficial | null): void {
+    const original = this.exameLeitor;
+    if (!this.abrirModalLeitor || !original || !gabarito?.ativo) return;
+    const exame = this.exameOpticoAtual(original);
+    if (!exame) {
+      this.fecharLeitorGabarito();
+      this.snackBar.open('O exame mudou ou não está mais disponível. Selecione-o novamente.', 'Fechar', { duration: 4000 });
+      return;
+    }
+    const maxima = Number(this.buscarAvaliacaoDoGrupo(exame, exame.etapaAtual)?.notaMaxima);
+    try {
+      const resultado = corrigirGabaritoOficial(gabarito, respostas, maxima);
+      if (resultado.nota === null) throw new Error('Confira as respostas duvidosas antes de lançar a nota.');
+      this.fecharLeitorGabarito();
+      this.lancarNota(exame);
+      if (!this.mostrarModalNota || this.exameSelecionado?.id !== exame.id) return;
+      this.correcaoOptica = { gabarito, respostas: respostas.map(r => ({ ...r, preenchimentos: { ...r.preenchimentos } })), resultado, notaMaxima: maxima };
+      this.gabaritoUltimoId = gabarito.id;
+      this.notaForm.patchValue({ nota: resultado.nota });
+    } catch (erro) {
+      this.snackBar.open(erro instanceof Error ? erro.message : 'Não foi possível calcular a nota.', 'Fechar', { duration: 4000 });
+    }
+  }
+
+  async confirmarSalvamentoNota(): Promise<void> {
+    if (!this.correcaoOptica) { await this.salvarNota(); return; }
+    if (this.salvandoNotaOptica) return;
+    this.salvandoNotaOptica = true;
+    try { await this.salvarNota(); }
+    finally { this.salvandoNotaOptica = false; }
+  }
+
+  solicitarFecharNota(): void {
+    if (!this.salvandoNotaOptica) this.fecharModalNota();
   }
 
   modoFichaAvaliacao = false;
@@ -356,6 +412,14 @@ export class ExamesComponent implements OnInit {
       classe: 'acao-editar',
       visivel: (item: ExameTabela) => this.podeLancarNota(item),
       callback: (item: ExameTabela) => this.lancarNota(item),
+    },
+    {
+      label: '▣',
+      descricao: 'Lançar nota pelo gabarito',
+      detalhe: 'Corrigir o cartão-resposta da avaliação teórica do MSA.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) => this.podeLancarNotaOptica(item),
+      callback: (item: ExameTabela) => this.lancarNotaGabarito(item),
     },
     {
       label: '📄',
@@ -1204,8 +1268,16 @@ export class ExamesComponent implements OnInit {
     this.limparSelecaoExames();
   }
 
-  lancarNotaGabarito(): void {
-    this.abrirModalLeitor = !this.abrirModalLeitor;
+  lancarNotaGabarito(exame: ExameTabela): void {
+    const atual = this.exameOpticoAtual(exame);
+    if (!atual || this.salvandoNotaOptica || this.mostrarModalNota) return;
+    this.exameLeitor = atual;
+    this.abrirModalLeitor = true;
+  }
+
+  fecharLeitorGabarito(): void {
+    this.abrirModalLeitor = false;
+    this.exameLeitor = null;
   }
 
   async abrirFichaAvaliacao(exame: ExameTabela): Promise<void> {
@@ -1630,6 +1702,7 @@ export class ExamesComponent implements OnInit {
   }
 
   lancarNota(exame: ExameTabela): void {
+    this.correcaoOptica = null;
     this.modoFichaAvaliacao = false;
 
     const etapa = exame.etapas.find((e) => e.ordem === exame.etapaAtual);
@@ -2105,7 +2178,17 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
-    const observacao = upper(this.notaForm.value.observacaoLancamento || '');
+    let observacao = upper(this.notaForm.value.observacaoLancamento || '');
+    const optica = this.correcaoOptica;
+    if (optica) {
+      if (nota !== optica.resultado.nota || notaMaxima !== optica.notaMaxima) {
+        this.snackBar.open('A nota ou configuração mudou. Refaça a correção óptica.', 'Fechar', { duration: 4000 });
+        return;
+      }
+      const r = optica.resultado;
+      const registro = 'LEITURA OMR: ' + upper(optica.gabarito.nome) + ' (ID ' + optica.gabarito.id + '), ' + r.acertos + '/' + r.total + ' ACERTOS; NOTA ' + nota + '/' + notaMaxima;
+      observacao = [observacao, registro].filter(Boolean).join(' | ');
+    }
 
     const emRecuperacao = this.estaEmRecuperacao(exame, etapa);
 
@@ -2123,6 +2206,22 @@ export class ExamesComponent implements OnInit {
 
     if (!(await this.alertService.confirmar(mensagem))) {
       return;
+    }
+
+    // O fluxo manual permanece inalterado. Na leitura óptica, reconfirmar o gabarito e o alvo antes de gravar.
+    if (optica) {
+      try {
+        const g = await this.gabaritosOficiais.buscarPorId(optica.gabarito.id);
+        const atual = this.exameOpticoAtual(exame);
+        const maximaAtual = Number(atual && this.buscarAvaliacaoDoGrupo(atual, atual.etapaAtual)?.notaMaxima);
+        if (!g?.ativo || !atual || this.correcaoOptica !== optica || this.exameSelecionado !== exame ||
+            maximaAtual !== optica.notaMaxima || corrigirGabaritoOficial(g, optica.respostas, maximaAtual).nota !== nota) {
+          throw new Error('Gabarito, exame ou configuração mudou. Refaça a correção.');
+        }
+      } catch (erro) {
+        this.snackBar.open(erro instanceof Error ? erro.message : 'Não foi possível validar o gabarito.', 'Fechar', { duration: 4000 });
+        return;
+      }
     }
 
     let novoStatus: Exames['status'] = 'emAndamento';
@@ -3101,6 +3200,7 @@ export class ExamesComponent implements OnInit {
   // }
 
   fecharModalNota(): void {
+    this.correcaoOptica = null;
     this.mostrarModalNota = false;
     this.notaForm.reset({
       professorLancamento: this.auth.usuario?.nome ?? '',

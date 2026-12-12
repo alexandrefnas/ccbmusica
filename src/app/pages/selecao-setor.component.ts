@@ -1,10 +1,8 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
-import { Firestore, collection, collectionData, doc, docData } from '@angular/fire/firestore';
-import { combineLatest, of, switchMap, map, catchError, tap } from 'rxjs';
+import { of, map, catchError, tap } from 'rxjs';
 import { AuthService } from '../services/auth.service';
-import { GestaoGlobalService } from '../services/gestao-global.service';
 import { ContextoSetorService } from '../services/contexto-setor.service';
 
 @Component({
@@ -27,19 +25,11 @@ import { ContextoSetorService } from '../services/contexto-setor.service';
 })
 export class SelecaoSetorComponent {
   readonly auth = inject(AuthService);
-  private db = inject(Firestore);
-  private gestao = inject(GestaoGlobalService);
   private contexto = inject(ContextoSetorService);
   private router = inject(Router);
   erro = '';
-  readonly setores$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$]).pipe(
-    switchMap(([usuario, acesso]) => {
-      if (!usuario) return of([]);
-      if (acesso.global) return collectionData(collection(this.db, 'setores'), { idField: 'id' });
-      const ids: string[] = ['encarregado', 'instrutor'].includes(usuario.perfil) ? [...new Set([...(usuario.idSetor && usuario.idComum ? [usuario.idSetor] : []), ...Object.keys(usuario.igrejasPorSetor ?? {}).filter(id => !!usuario.igrejasPorSetor?.[id])])] : ['gestor', 'regional', 'secretario'].includes(usuario.perfil) ? (usuario.idSetores?.length ? usuario.idSetores : usuario.idSetor ? [usuario.idSetor] : []) : [];
-      return ids.length ? combineLatest([...new Set(ids)].map(id => docData(doc(this.db, 'setores', id), { idField: 'id' }))) : of([]);
-    }),
-    map(setores => setores.filter(s => !!s && typeof s['id'] === 'string').map(s => ({ id: s!['id'] as string, nome: String((s as Record<string, unknown>)['nome'] ?? (s as Record<string, unknown>)['nomeSetor'] ?? (s as Record<string, unknown>)['setor'] ?? s!['id']), cidade: [String((s as Record<string, unknown>)['nomeCidade'] ?? '').trim(), String((s as Record<string, unknown>)['estado'] ?? '').trim()].filter(Boolean).join(' - ') || 'Cidade nao informada' }))),
+  readonly setores$ = this.contexto.setores$.pipe(
+    map(setores => setores.filter(s => !!s && typeof s['id'] === 'string').map(s => ({ id: s!['id'] as string, nome: String((s as unknown as Record<string, unknown>)['nome'] ?? (s as unknown as Record<string, unknown>)['nomeSetor'] ?? (s as unknown as Record<string, unknown>)['setor'] ?? s!['id']), cidade: [String((s as unknown as Record<string, unknown>)['nomeCidade'] ?? '').trim(), String((s as unknown as Record<string, unknown>)['estado'] ?? '').trim()].filter(Boolean).join(' - ') || 'Cidade nao informada' }))),
     tap(lista => {
       if (!this.contexto.podeSelecionar && lista.length === 1) {
         this.contexto.entrar(lista[0].id);

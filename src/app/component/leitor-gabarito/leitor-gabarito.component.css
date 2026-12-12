@@ -556,14 +556,15 @@ pre {
 .omr-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
 .omr-summary span { padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:.72rem; text-align:center; }
 .omr-summary b { display:block; font-size:1.15rem; }
-.omr-grid { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:4px; }
+.omr-grid { display:grid; grid-auto-flow:column; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(var(--omr-linhas,20),auto); gap:4px; }
+.omr-grid > :only-child { grid-column:1 / -1; }
 .omr-grid > div { display:flex; align-items:center; justify-content:space-between; gap:4px; padding:5px; border:1px solid #cbd5e1; border-radius:4px; }
 .omr-grid small { font-size:.7rem; }
 .omr-multi { background:#fee2e2; color:#991b1b; }
 .omr-doubt { background:#fef3c7; color:#92400e; }
 .omr-details summary { cursor:pointer; font-size:.85rem; padding:8px 0; }
 .omr-details canvas { max-width:100%; }
-@media(max-width:600px) { .omr-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }
+@media(max-width:360px) { .omr-grid { grid-auto-flow:row; grid-template-columns:minmax(0,1fr); grid-template-rows:none; } }
 /* Conferência do gabarito oficial, somente no leitor de exames. */
 .omr-correcao { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--cor-borda, #cfd8dc); border-radius: 6px; background: var(--cor-card, #fff); }
 .omr-correcao p { font-size: .85rem; overflow-wrap: anywhere; }

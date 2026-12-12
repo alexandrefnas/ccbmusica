@@ -37,6 +37,10 @@ export class PermissaoGuard implements CanActivate {
               return this.router.parseUrl('/login');
             }
 
+            if (tabela === 'gabaritos') {
+              const p = usuario.acessos?.gabaritos;
+              return p?.read === true && p?.[tipo] === true ? true : this.router.parseUrl('/sem-permissao');
+            }
             if (acesso.global || usuario.perfil === 'gestor') {
               return true;
             }

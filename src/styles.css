@@ -479,3 +479,138 @@ tcx-criterios tcx-modal .field__container .templates__form .linha {
   grid-template-columns: minmax(0, 1fr) !important;
   row-gap: 20px !important;
 }
+
+
+/* OMR ETAPA 12 - REVISAO VISUAL: apenas os modais de correcao optica em Exames. */
+tcx-modal.modal-omr-exames .container__form {
+  width: min(1050px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+tcx-modal.modal-omr-exames .title_container,
+tcx-modal.modal-omr-nota .title_container {
+  min-height: 52px;
+  padding: 8px 16px;
+  gap: 10px;
+}
+tcx-modal.modal-omr-exames .modal-titulo-icone,
+tcx-modal.modal-omr-nota .modal-titulo-icone {
+  width: 32px; height: 32px; font-size: 18px;
+}
+tcx-modal.modal-omr-exames .title1 h3,
+tcx-modal.modal-omr-nota .title1 h3 { font-size: 17px; }
+tcx-modal.modal-omr-exames .field__container {
+  display: block;
+  padding: 12px 16px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+/* Corrige o flex em linha que colocava o aluno ao lado do leitor. */
+tcx-modal.modal-omr-exames .field__container .conteudo-leitor-modal {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: auto;
+  min-width: 0;
+  overflow: visible;
+}
+tcx-modal.modal-omr-exames .field__container .conteudo-leitor-modal tcx-leitor-gabarito {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.modal-omr-exames .omr-contexto-aluno {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--cor-borda, #cfd8dc);
+  border-radius: 7px;
+  background: var(--cor-tabela-linha-alt, #f3f7fb);
+  min-width: 0;
+}
+.modal-omr-exames .omr-contexto-aluno > i { font-size: 19px; color: var(--cor-topo-2, #1b4f9c); flex-shrink: 0; }
+.modal-omr-exames .omr-contexto-dados { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.modal-omr-exames .omr-contexto-dados strong { font-size: 13px; overflow-wrap: anywhere; }
+.modal-omr-exames .omr-contexto-dados span { font-size: 12px; color: var(--cor-texto-suave, #666); overflow-wrap: anywhere; }
+tcx-modal.modal-omr-exames .omr-ui { width: 100%; max-width: none; margin: 0; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+tcx-modal.modal-omr-exames .omr-header { align-items: center; }
+tcx-modal.modal-omr-exames .omr-header h2 { display: none; }
+tcx-modal.modal-omr-exames .omr-header p { font-size: 12px; overflow-wrap: anywhere; }
+tcx-modal.modal-omr-exames .omr-correcao { padding: 9px 10px; gap: 6px; border-radius: 7px; }
+tcx-modal.modal-omr-exames .omr-correcao h3 { font-size: 14px; margin: 0; }
+tcx-modal.modal-omr-exames .omr-correcao p { font-size: 12px; margin: 0; }
+tcx-modal.modal-omr-exames .omr-correcao select { max-width: 360px; }
+/* Acoes compactas: tamanho do conteudo, sem esticar para preencher a linha. */
+tcx-modal.modal-omr-exames .omr-actions,
+tcx-modal.modal-omr-exames .omr-camera-acoes { gap: 6px; justify-content: flex-start; align-items: center; }
+tcx-modal.modal-omr-exames .omr-ui .buttons {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: normal;
+  border: 1px solid var(--cor-borda, #cfd8dc);
+  border-radius: 7px;
+  box-shadow: none;
+  color: var(--cor-texto, #263238);
+  background: var(--cor-card, #fff);
+  transform: none;
+}
+tcx-modal.modal-omr-exames .omr-actions > button:first-child,
+tcx-modal.modal-omr-exames .omr-camera-acoes > button:last-child:not([aria-pressed]) {
+  color: var(--cor-botao-texto, #fff);
+  background: var(--cor-botao, #1b4f9c);
+  border-color: var(--cor-botao, #1b4f9c);
+}
+tcx-modal.modal-omr-exames .omr-ui .buttons:focus-visible { outline: 2px solid var(--cor-input-focus, #2d89ef); outline-offset: 2px; }
+/* Mantem a geometria da guia e do video: sem zoom artificial ou recorte. */
+tcx-modal.modal-omr-exames .omr-video { width: 100%; border-radius: 8px; }
+tcx-modal.modal-omr-exames .omr-video video { width: auto; height: auto; max-width: 100%; max-height: min(70dvh, 670px); object-fit: contain; }
+tcx-modal.modal-omr-exames .omr-quadro-camera { max-width: 100%; }
+tcx-modal.modal-omr-exames .omr-video small { padding: 5px 8px; font-size: 11px; }
+tcx-modal.modal-omr-exames .omr-camera-acoes { justify-content: center; padding: 0 8px 7px; }
+/* Durante a captura, retirar apenas as acoes desabilitadas e instrucoes redundantes. */
+tcx-modal.modal-omr-exames .omr-ui:has(.omr-video:not([hidden])) > .omr-actions > :first-child:disabled,
+tcx-modal.modal-omr-exames .omr-ui:has(.omr-video:not([hidden])) > .omr-actions > label.desabilitado,
+tcx-modal.modal-omr-exames .omr-ui:has(.omr-video:not([hidden])) > .omr-correcao > button:disabled { display: none; }
+tcx-modal.modal-omr-exames .omr-ui:has(.omr-video:not([hidden])) > .omr-correcao > p:not([role]) { display: none; }
+tcx-modal.modal-omr-exames .omr-result { min-width: 0; }
+tcx-modal.modal-omr-exames .omr-summary span { overflow-wrap: anywhere; }
+/* Conferencia final: somente quando a nota veio da leitura optica. */
+tcx-modal.modal-omr-nota .field__container { padding: 14px 16px; }
+tcx-modal.modal-omr-nota .field__container .templates__form form { gap: 10px; }
+tcx-modal.modal-omr-nota .dados-exame-modal { flex-wrap: wrap; gap: 5px 12px; padding: 0; }
+tcx-modal.modal-omr-nota .omr-nota-resumo { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 10px; border: 1px solid var(--cor-borda,#cfd8dc); border-radius: 8px; background: var(--cor-tabela-linha-alt,#f3f7fb); }
+tcx-modal.modal-omr-nota .omr-nota-resumo p { overflow-wrap: anywhere; }
+tcx-modal.modal-omr-nota .omr-nota-resumo p:nth-child(n+3) { grid-column: 1 / -1; }
+tcx-modal.modal-omr-nota .omr-nota-resumo p:last-child { font-size: 15px; font-weight: 600; color: var(--cor-topo-2,#1b4f9c); }
+tcx-modal.modal-omr-nota .field__container .templates__form .linhaButton { gap: 8px; padding: 10px 0 0 !important; margin: 4px 0 0 !important; }
+tcx-modal.modal-omr-nota .field__container .templates__form .linhaButton > .form__button { flex: 0 0 auto; min-width: 0; height: 36px !important; }
+tcx-modal.modal-omr-nota .field__container .templates__form .linhaButton tcx-button { height: 36px !important; }
+tcx-modal.modal-omr-nota .field__container .templates__form .linhaButton tcx-button .container__button > button,
+tcx-modal.modal-omr-nota .modal-btn-cancelar { flex: 0 0 auto; min-width: 0; min-height: 36px; font-size: 12px; padding: 0 12px !important; }
+@media (max-width: 575px) {
+  tcx-modal.modal-omr-exames .modal-container { padding: 6px; }
+  tcx-modal.modal-omr-exames .container__form { width: calc(100vw - 12px); max-width: calc(100vw - 12px); max-height: calc(100dvh - 12px); }
+  tcx-modal.modal-omr-exames .container__form-windows { max-height: calc(100dvh - 12px); }
+  tcx-modal.modal-omr-exames .field__container { padding: 8px; }
+  tcx-modal.modal-omr-exames .title_container { padding: 7px 10px; }
+  tcx-modal.modal-omr-exames .title1 h3 { font-size: 15px; }
+  tcx-modal.modal-omr-exames .omr-contexto-dados { flex-direction: column; align-items: flex-start; }
+  tcx-modal.modal-omr-exames .omr-video video { max-height: 68dvh; }
+  tcx-modal.modal-omr-exames .omr-ui .buttons { min-height: 38px; padding: 6px 8px; }
+  tcx-modal.modal-omr-nota .omr-nota-resumo { grid-template-columns: minmax(0,1fr); }
+}

@@ -1,4 +1,3 @@
-import { gestaoGlobalGuard } from './guards/gestao-global.guard';
 import { contextoSetorGuard } from './guards/contexto-setor.guard';
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
@@ -67,7 +66,7 @@ export const routes: Routes = [
             (m) => m.UsuariosComponent,
           ),
         canActivate: [PermissaoGuard, contextoSetorGuard],
-        data: { tabela: 'usuarios', tipo: 'read' },
+        data: { tabela: 'usuarios', tipo: 'read', permiteGestaoGlobal: true },
       },
       {
         path: 'alunos',
@@ -152,8 +151,8 @@ export const routes: Routes = [
       },
       {
         path: 'gestores',
-        loadComponent: () => import('./pages/configuracoes/gestores.component').then(m => m.GestoresComponent),
-        canActivate: [AuthGuard, gestaoGlobalGuard],
+        redirectTo: 'usuarios',
+        pathMatch: 'full',
       },
       {
         path: 'selecionar-setor',
@@ -163,7 +162,8 @@ export const routes: Routes = [
       {
         path: 'gabaritos-oficiais',
         loadComponent: () => import('./pages/configuracoes/gabaritos-oficiais/gabaritos-oficiais.component').then(m => m.GabaritosOficiaisComponent),
-        canActivate: [AuthGuard, gestaoGlobalGuard],
+        canActivate: [PermissaoGuard],
+        data: { tabela: 'gabaritos', tipo: 'read' },
       },
       { path: '**', redirectTo: 'login' },
     ],

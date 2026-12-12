@@ -5,8 +5,14 @@ export interface GabaritoOficial {
   nome: string;
   descricao: string;
   ativo: boolean;
-  /** Respostas na ordem das questões 1 a 40. */
+  /** Registros legados sem este campo ja sao consolidados. */
+  consolidado?: boolean;
+  /** Respostas sequenciais: questão 1 até respostas.length (1 a 40). */
   respostas: readonly Alternativa[];
+  /** Ausência de abrangência identifica um registro global legado. */
+  abrangencia?: 'global' | 'cidade' | 'setor';
+  cidade?: string;
+  idSetor?: string;
 }
 
 type StatusCorrecao = 'acerto' | 'erro' | 'em-branco' | 'multipla' | 'duvidosa';
@@ -33,7 +39,11 @@ export function validarGabaritoOficial(valor: unknown): valor is GabaritoOficial
     typeof g.nome === 'string' && g.nome.trim().length > 0 && g.nome.length <= 120 &&
     typeof g.descricao === 'string' && g.descricao.length <= 500 &&
     typeof g.ativo === 'boolean' &&
-    Array.isArray(g.respostas) && g.respostas.length === TOTAL &&
+    (g.consolidado === undefined || typeof g.consolidado === 'boolean') &&
+    (g.abrangencia === undefined || (g.abrangencia === 'global' && g.cidade === '' && g.idSetor === '') ||
+      (g.abrangencia === 'cidade' && typeof g.cidade === 'string' && g.cidade.length > 0 && g.idSetor === '') ||
+      (g.abrangencia === 'setor' && typeof g.idSetor === 'string' && g.idSetor.length > 0 && g.cidade === '')) &&
+    Array.isArray(g.respostas) && g.respostas.length >= 1 && g.respostas.length <= TOTAL &&
     Array.from(g.respostas).every(alternativaValida);
 }
 
@@ -44,14 +54,18 @@ export function corrigirGabaritoOficial(
   notaMaxima: number,
 ): ResultadoCorrecao {
   if (!validarGabaritoOficial(gabarito)) throw new Error('Gabarito oficial inválido ou incompleto.');
+  if (gabarito.consolidado === false) throw new Error('Gabarito ainda não consolidado.');
   if (!Number.isFinite(notaMaxima) || notaMaxima <= 0) throw new Error('Nota máxima inválida.');
-  if (!Array.isArray(leitura) || leitura.length !== TOTAL) throw new Error('A leitura deve conter 40 questões.');
+  const total = gabarito.respostas.length;
+  if (!Array.isArray(leitura)) throw new Error('Leitura inválida.');
 
   const porQuestao = new Map<number, RespostaLida>();
   for (const item of leitura) {
-    if (!item || !Number.isInteger(item.questao) || item.questao < 1 || item.questao > TOTAL || porQuestao.has(item.questao)) {
+    if (!item || !Number.isInteger(item.questao) || item.questao < 1 || item.questao > TOTAL) {
       throw new Error('Questão ausente, inválida ou duplicada na leitura.');
     }
+    if (item.questao > total) continue;
+    if (porQuestao.has(item.questao)) throw new Error('Questão duplicada na leitura.');
     if (item.status === 'marcada' ? !alternativaValida(item.resposta) :
       !['em-branco', 'multipla', 'duvidosa'].includes(item.status) || item.resposta !== null) {
       throw new Error('Resposta incompatível com a classificação da questão.');
@@ -59,11 +73,13 @@ export function corrigirGabaritoOficial(
     porQuestao.set(item.questao, item);
   }
 
+  if (porQuestao.size !== total) throw new Error('Leitura incompleta das questões da prova.');
+
   const resultado: ResultadoCorrecao = {
     acertos: 0, erros: 0, emBranco: 0, multiplas: 0, duvidosas: 0,
-    total: TOTAL, nota: null, questoes: [],
+    total, nota: null, questoes: [],
   };
-  for (let questao = 1; questao <= TOTAL; questao++) {
+  for (let questao = 1; questao <= total; questao++) {
     const item = porQuestao.get(questao)!;
     const esperada = gabarito.respostas[questao - 1];
     const status: StatusCorrecao = item.status === 'marcada'
@@ -78,7 +94,7 @@ export function corrigirGabaritoOficial(
     resultado.questoes.push({ questao, esperada, resposta: item.resposta, status });
   }
   if (resultado.duvidosas === 0) {
-    resultado.nota = Number(((resultado.acertos / TOTAL) * notaMaxima).toFixed(2));
+    resultado.nota = Number(((resultado.acertos / total) * notaMaxima).toFixed(2));
   }
   return resultado;
 }

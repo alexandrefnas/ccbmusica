@@ -1,26 +1,27 @@
-<div class="container__tela">
+<div class="container__tela" *ngIf="podeLer">
   <div id="tela__barra-menu">
     <div id="barra-titulo__container">
       <h2>{{ rascunho ? 'GABARITO OFICIAL' : qrGabarito ? 'QR CODE DO GABARITO' : 'GABARITOS OFICIAIS' }}</h2>
     </div>
     <div class="button-container">
-      <button type="button" class="buttons" *ngIf="!rascunho && !qrGabarito" [disabled]="ocupado || !listaCarregada" (click)="novo()"><i class="bi bi-file-earmark-plus" aria-hidden="true"></i> Novo</button>
+      <button type="button" class="buttons" *ngIf="!rascunho && !qrGabarito && podeCriar" [disabled]="ocupado || !listaCarregada" (click)="novo()"><i class="bi bi-file-earmark-plus" aria-hidden="true"></i> Novo</button>
       <button type="button" class="buttons" *ngIf="rascunho && !leitorAberto" [disabled]="ocupado" (click)="cancelar()"><i class="bi bi-arrow-return-left" aria-hidden="true"></i> Voltar</button>
       <button type="button" class="buttons" *ngIf="qrGabarito" (click)="fecharQr()"><i class="bi bi-arrow-return-left" aria-hidden="true"></i> Voltar</button>
     </div>
   </div>
   <div class="pagina-conteudo" role="region" aria-label="Conteúdo dos gabaritos" tabindex="0">
     <div class="conteudo-interno" [class.editor]="!!rascunho || !!qrGabarito">
-      <p class="aviso">Os gabaritos salvos têm respostas definitivas. Para alterá-las, duplique o gabarito e utilize o novo QR Code.</p>
+      <p class="aviso">Salve o rascunho para revisar as respostas. Consolide somente quando estiver definitivo; após consolidar, duplique para alterar respostas ou quantidade.</p>
       <ng-container *ngIf="!rascunho && !qrGabarito">
-        <button type="button" class="buttons" [disabled]="ocupado" (click)="carregar()"><i class="bi bi-arrow-clockwise"></i> Atualizar</button>
-        <p class="resumo">{{ gabaritos.length }} cadastrados · {{ totalAtivos }} ativos · 40 questões por gabarito</p>
+        <button type="button" class="buttons" [disabled]="ocupado" (click)="atualizar()"><i class="bi bi-arrow-clockwise"></i> Atualizar</button>
+        <p class="resumo">{{ gabaritos.length }} cadastrados · {{ totalAtivos }} ativos</p>
+        <button type="button" class="cadastro-btn cadastro-btn-secundario" *ngIf="legadosPendentes" [disabled]="ocupado" (click)="regularizarLegados()">Regularizar {{ legadosPendentes }} antigos</button>
         <div class="listagem">
           <p *ngIf="listaCarregada && !gabaritos.length" class="vazio">Nenhum gabarito cadastrado. Clique em Novo para começar.</p>
           <div class="lista" *ngFor="let g of gabaritos">
-            <div class="dados"><strong>{{ g.nome }}</strong><small *ngIf="g.descricao">{{ g.descricao }}</small><small>40 questões · {{ g.ativo ? 'Ativo' : 'Inativo' }}</small></div>
+            <div class="dados"><strong>{{ g.nome }}</strong><small *ngIf="g.descricao">{{ g.descricao }}</small><small>{{ descricaoEscopo(g) }} · {{ g.respostas.length }} questões · {{ g.consolidado === false ? 'Rascunho' : (g.ativo ? 'Consolidado · Ativo' : 'Consolidado · Inativo') }}</small></div>
             <button type="button" class="engrenagem" [disabled]="ocupado" [attr.aria-expanded]="acoesId === g.id" [attr.aria-label]="'Ações de '+g.nome" (click)="acoesId = acoesId === g.id ? null : g.id"><i class="bi bi-gear" aria-hidden="true"></i></button>
-            <div *ngIf="acoesId === g.id" class="acoes-lista"><button type="button" [disabled]="ocupado" (click)="editar(g)"><i class="bi bi-pencil"></i> Editar</button><button type="button" [disabled]="ocupado" (click)="mostrarQr(g)"><i class="bi bi-qr-code"></i> QR Code</button><button type="button" [disabled]="ocupado" (click)="novo(g)"><i class="bi bi-copy"></i> Duplicar</button><button type="button" [disabled]="ocupado" (click)="alternarAtivo(g)">{{ g.ativo ? 'Desativar' : 'Reativar' }}</button></div>
+            <div *ngIf="acoesId === g.id" class="acoes-lista"><button type="button" [disabled]="ocupado" (click)="editar(g)"><i [class]="podeEditar(g) ? 'bi bi-pencil' : 'bi bi-eye'"></i> {{ podeEditar(g) ? 'Editar' : 'Consultar' }}</button><button type="button" *ngIf="g.consolidado !== false" [disabled]="ocupado" (click)="mostrarQr(g)"><i class="bi bi-qr-code"></i> QR Code</button><button type="button" *ngIf="podeCriar" [disabled]="ocupado" (click)="novo(g)"><i class="bi bi-copy"></i> Duplicar</button><button type="button" *ngIf="g.consolidado !== false && podeEditar(g)" [disabled]="ocupado" (click)="alternarAtivo(g)">{{ g.ativo ? 'Desativar' : 'Reativar' }}</button><button type="button" *ngIf="podeExcluir(g)" [disabled]="ocupado" (click)="excluir(g)"><i class="bi bi-trash"></i> Excluir</button></div>
           </div>
         </div>
       </ng-container>
@@ -33,13 +34,19 @@
       </section>
       <ng-container *ngIf="rascunho as r">
         <section class="cadastro-card" *ngIf="!leitorAberto">
-          <div class="cadastro-card__cabecalho"><div class="cadastro-card__icone"><i class="bi bi-clipboard-check" aria-hidden="true"></i></div><div><h3>Dados do gabarito</h3><p>Informe a identificação e as respostas oficiais.</p></div></div>
-          <div class="campos"><label>Nome do gabarito<input [disabled]="ocupado" [(ngModel)]="r.nome" maxlength="120" placeholder="Ex.: AV10 ou Prova de maio"></label><label>Descrição (opcional)<input [disabled]="ocupado" [(ngModel)]="r.descricao" maxlength="500"></label><label class="check"><input type="checkbox" [disabled]="ocupado" [(ngModel)]="r.ativo"> Ativo</label></div>
+          <div class="cadastro-card__cabecalho"><div class="cadastro-card__icone"><i class="bi bi-clipboard-check" aria-hidden="true"></i></div><div><h3>Dados do gabarito</h3><p>{{ r.consolidado ? 'Consolidado · respostas protegidas' : 'Rascunho · respostas editáveis' }}</p></div></div>
+          <div class="campos"><label>Nome do gabarito<input [disabled]="ocupado || !podeEditarFormulario" [(ngModel)]="r.nome" maxlength="120" placeholder="Ex.: AV10 ou Prova de maio"></label><label>Descrição (opcional)<input [disabled]="ocupado || !podeEditarFormulario" [(ngModel)]="r.descricao" maxlength="500"></label><label>Quantidade de questões<select [disabled]="ocupado || respostasBloqueadas" [ngModel]="r.respostas.length" (ngModelChange)="alterarQuantidade($event)"><option *ngFor="let n of quantidades" [ngValue]="n">{{ n }}</option></select></label><label class="check"><input type="checkbox" [disabled]="ocupado || !podeEditarFormulario" [(ngModel)]="r.ativo"> Ativo</label></div>
+          <div class="campos abrangencia" *ngIf="podeEditarFormulario; else escopoConsulta">
+            <label>Abrangência<select [disabled]="ocupado || tiposAbrangencia.length === 1" [ngModel]="r.abrangencia" (ngModelChange)="alterarAbrangencia($event)"><option *ngFor="let t of tiposAbrangencia" [ngValue]="t">{{t === 'global' ? 'Global' : t === 'cidade' ? 'Cidade' : 'Setor'}}</option></select></label>
+            <label *ngIf="r.abrangencia === 'cidade'">Cidade<select [disabled]="ocupado || cidadesPermitidas.length === 1" [(ngModel)]="r.cidade"><option *ngFor="let c of cidadesPermitidas" [value]="c.id">{{c.id}}</option></select></label>
+            <label *ngIf="r.abrangencia === 'setor'">Setor<select [disabled]="ocupado || setoresPermitidos.length === 1" [(ngModel)]="r.idSetor"><option *ngFor="let s of setoresPermitidos" [value]="s.id">{{s.nomeSetor}} · {{escopo.cidadeSetor(s)}}</option></select></label>
+          </div>
+          <ng-template #escopoConsulta><div class="campos">{{descricaoEscopo(r)}}</div></ng-template>
         </section>
         <section class="cadastro-card">
-          <div class="cadastro-card__cabecalho barra"><div class="titulo-secao"><div class="cadastro-card__icone"><i class="bi bi-list-check" aria-hidden="true"></i></div><div><h3>Respostas oficiais</h3><p>{{ preenchidas }}/40 respostas</p></div></div><button type="button" class="cadastro-btn cadastro-btn-primary" *ngIf="!leitorAberto && !respostasBloqueadas" [disabled]="ocupado" (click)="abrirLeitor()"><i class="bi bi-camera"></i> Ler cartão</button><button type="button" class="cadastro-btn cadastro-btn-secundario" *ngIf="leitorAberto" (click)="leitorAberto = false">Cancelar leitura</button></div>
-          <div *ngIf="leitorAberto" class="leitor"><p>A confirmação substituirá as respostas deste rascunho.</p><tcx-leitor-gabarito (leituraConcluida)="receberLeitura($event)"></tcx-leitor-gabarito></div>
-          <div class="questoes" *ngIf="!leitorAberto"><div class="questao" *ngFor="let q of questoes" [class.pendente]="r.avisos[q-1]"><strong>{{ q | number:'2.0-0' }}</strong><div class="alternativas" role="group" [attr.aria-label]="'Questão '+q"><button type="button" *ngFor="let a of alternativas" [class.ativo]="r.respostas[q-1] === a" [attr.aria-pressed]="r.respostas[q-1] === a" [disabled]="ocupado || respostasBloqueadas" (click)="marcar(q,a)">{{ a }}</button></div><small *ngIf="r.avisos[q-1]">{{ r.avisos[q-1] }}</small></div></div>
+          <div class="cadastro-card__cabecalho barra"><div class="titulo-secao"><div class="cadastro-card__icone"><i class="bi bi-list-check" aria-hidden="true"></i></div><div><h3>Respostas oficiais</h3><p>{{ preenchidas }}/{{ r.respostas.length }} respostas · Questões 1 a {{ r.respostas.length }}</p></div></div><button type="button" class="cadastro-btn cadastro-btn-primary" *ngIf="!leitorAberto && !respostasBloqueadas" [disabled]="ocupado" (click)="abrirLeitor()"><i class="bi bi-camera"></i> Ler cartão</button><button type="button" class="cadastro-btn cadastro-btn-secundario" *ngIf="leitorAberto" (click)="leitorAberto = false">Cancelar leitura</button></div>
+          <div *ngIf="leitorAberto" class="leitor"><p>A confirmação substituirá as respostas deste rascunho.</p><tcx-leitor-gabarito [quantidadeCadastro]="r.respostas.length" (leituraConcluida)="receberLeitura($event)"></tcx-leitor-gabarito></div>
+          <div class="questoes" *ngIf="!leitorAberto" [style.--omr-linhas]="(questoes.length + questoes.length % 2) / 2"><div class="questao" *ngFor="let q of questoes" [class.pendente]="r.avisos[q-1]"><strong>{{ q | number:'2.0-0' }}</strong><div class="alternativas" role="group" [attr.aria-label]="'Questão '+q"><button type="button" *ngFor="let a of alternativas" [class.ativo]="r.respostas[q-1] === a" [attr.aria-pressed]="r.respostas[q-1] === a" [disabled]="ocupado || respostasBloqueadas" (click)="marcar(q,a)">{{ a }}</button></div><small *ngIf="r.avisos[q-1]">{{ r.avisos[q-1] }}</small></div></div>
         </section>
       </ng-container>
     </div>
@@ -47,7 +54,7 @@
   <div class="rodape-pagina" *ngIf="mensagem || (rascunho && !leitorAberto)">
     <p class="mensagem" role="status" *ngIf="mensagem">{{ mensagem }}</p>
     <ng-container *ngIf="rascunho as r">
-      <div class="cadastro-acoes" *ngIf="!leitorAberto"><button type="button" class="cadastro-btn cadastro-btn-secundario" [disabled]="ocupado" (click)="cancelar()"><i class="bi bi-arrow-left"></i> Voltar</button><button type="button" class="cadastro-btn cadastro-btn-primary" (click)="salvar()" [disabled]="ocupado || preenchidas !== 40 || !r.nome.trim()"><i class="bi bi-check-lg"></i> Salvar</button></div>
+      <div class="cadastro-acoes" *ngIf="!leitorAberto"><button type="button" class="cadastro-btn cadastro-btn-secundario" [disabled]="ocupado" (click)="cancelar()"><i class="bi bi-arrow-left"></i> Voltar</button><button type="button" class="cadastro-btn cadastro-btn-primary" *ngIf="podeEditarFormulario" (click)="salvar()" [disabled]="!podeSalvar"><i class="bi bi-check-lg"></i> Salvar</button><button type="button" *ngIf="!r.consolidado && anterior && podeEditarFormulario" class="cadastro-btn cadastro-btn-secundario" [disabled]="!podeConsolidar" (click)="salvar(true)"><i class="bi bi-lock"></i> Consolidar</button></div>
     </ng-container>
   </div>
 </div>

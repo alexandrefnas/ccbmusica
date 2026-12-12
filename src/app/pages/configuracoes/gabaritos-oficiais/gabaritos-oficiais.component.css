@@ -30,11 +30,12 @@ h2,h3,p { margin: 0; }
 .cadastro-card__cabecalho h3 { color: var(--cor-texto, #333); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .cadastro-card__cabecalho p { margin: 3px 0 0; color: var(--cor-texto-suave, #777); font-size: 11px; }
 .barra { justify-content: space-between; flex-wrap: wrap; }
-.campos { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 10px; align-items: end; padding: 14px 16px; }
+.campos { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(110px,auto) auto; gap: 10px; align-items: end; padding: 14px 16px; }
 .campos label { display: grid; gap: 4px; font-size: 13px; min-width: 0; }
-.campos input:not([type=checkbox]) { min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--cor-input-borda, #b0bec5); border-radius: 5px; background: var(--cor-input-fundo, #fff); color: var(--cor-input-texto, #263238); font: inherit; }
+.campos input:not([type=checkbox]), .campos select { min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--cor-input-borda, #b0bec5); border-radius: 5px; background: var(--cor-input-fundo, #fff); color: var(--cor-input-texto, #263238); font: inherit; }
 .campos .check { display: flex; align-items: center; min-height: 36px; }
-.questoes { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 168px),1fr)); gap: 6px; padding: 12px; }
+.questoes { display: grid; grid-auto-flow: column; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(var(--omr-linhas, 20),auto); gap: 6px; padding: 12px; }
+.questoes > :only-child { grid-column: 1 / -1; }
 .questao { display: grid; grid-template-columns: 22px minmax(0,1fr); align-items: center; gap: 4px; min-width: 0; background: var(--cor-card, #fff); border: 1px solid var(--cor-borda, #d4dce4); border-radius: 5px; padding: 4px; }
 .questao strong { font-size: 12px; text-align: center; }
 .questao small { grid-column: 2; color: #874c08; font-size: 11px; }
@@ -65,10 +66,17 @@ button.cadastro-btn-primary { color: #fff; border: 1px solid var(--cor-topo-2, #
   .cadastro-card__cabecalho { padding: 9px; gap: 8px; }
   .cadastro-card__icone { width: 34px; height: 34px; }
   .campos { grid-template-columns: 1fr; padding: 10px; gap: 7px; }
-  .questoes { padding: 6px; gap: 4px; grid-template-columns: repeat(auto-fit,minmax(min(100%, 148px),1fr)); }
+  .questoes { padding: 6px; gap: 4px; }
   .questao { padding: 3px; grid-template-columns: 18px minmax(0,1fr); gap: 2px; }
   .alternativas { gap: 2px; }
   .alternativas button { min-height: 36px; padding: 2px; }
   .cadastro-acoes { padding: 8px 4px; gap: 5px; }
   .cadastro-btn, button.cadastro-btn { padding: 7px 8px; font-size: 12px; }
+}
+
+@media (min-width: 601px) and (max-width: 850px) { .campos { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+/* OMR - sequencia vertical; uma coluna quando nao ha espaco util. */
+@media (max-width: 360px) {
+  .questoes { grid-auto-flow: row; grid-template-columns: minmax(0,1fr); grid-template-rows: none; }
 }

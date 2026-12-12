@@ -1,9 +1,5 @@
-<div class="container__tela">
-  <div id="tela__barra-menu">
-    <div id="barra-titulo__container"><h2>GESTORES</h2></div>
-  </div>
   <section class="painel" *ngIf="dados$ | async as dados">
-    <p class="descricao">Gerencie os vínculos dos usuários existentes.</p>
+    <p class="descricao">Gerencie usuários, permissões e vínculos.</p>
     <div class="filtros">
       <label
         >Pesquisar<input [(ngModel)]="busca" placeholder="Nome ou e-mail"
@@ -34,29 +30,28 @@
 
     <section class="editor" *ngIf="selecionado as u">
       <strong>Vínculos de {{ u.nome }}</strong>
-      <div class="filtro-vinculo">
-        <label for="cidade-vinculo">Cidade</label
-        ><select id="cidade-vinculo" [(ngModel)]="cidadeVinculo">
-          <option value="">Selecione a cidade</option>
-          <option
-            *ngFor="let g of agruparSetores(dados.setores)"
-            [ngValue]="g.cidade"
-          >
-            {{ g.cidade }}
-          </option>
-        </select>
+      <div class="vinculo-resumo">
+        <span><b>{{ cidadesMunicipais.length }}</b> cidade(s) integral(is)</span>
+        <span><b>{{ quantidadeIndividuais }}</b> setor(es) individual(is)</span>
+        <span><b>{{ vinculos.length }}</b> setor(es) abrangido(s)</span>
       </div>
-      <ng-container *ngFor="let g of agruparSetores(dados.setores)"
-        ><div class="vinculos" *ngIf="g.cidade === cidadeVinculo">
-          <label *ngFor="let s of g.itens"
-            ><input
-              type="checkbox"
-              [disabled]="ocupado || restaurarGestor" [checked]="vinculos.includes(s.id || '')"
-              (change)="alternar(s.id || '', $any($event.target).checked)"
-            />{{ s.nomeSetor }}</label
-          >
-        </div></ng-container
-      >
+      <input class="vinculo-busca" type="search" aria-label="Pesquisar cidade ou setor" placeholder="Pesquisar cidade ou setor..." [(ngModel)]="buscaVinculo">
+      <p *ngIf="municipioPendente" role="alert" class="aviso">Há vínculos municipais que não correspondem integralmente aos setores atuais. Revise e confirme as cidades antes de salvar.</p>
+      <div class="vinculo-grupo" *ngFor="let g of gruposFiltrados">
+        <button class="cidade-toggle" type="button" [attr.aria-expanded]="cidadeAberta(g.cidade)" (click)="alternarCidadeAberta(g.cidade)">
+          <span><strong>{{ g.cidade }}</strong><small>{{ cidadesMunicipais.includes(g.cidade) ? 'Toda a cidade' : quantidadeCidade(g.cidade) + ' de ' + g.itens.length + ' setores' }}</small></span>
+          <i class="bi" [ngClass]="cidadeAberta(g.cidade) ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+        </button>
+        <div class="cidade-itens" *ngIf="cidadeAberta(g.cidade)">
+          <label class="cidade-integral" *ngIf="u.perfil === 'gestor' && !global(u.uid, dados.membros)">
+            <input type="checkbox" [checked]="cidadesMunicipais.includes(g.cidade)" (change)="alterarMunicipal(g.cidade, $any($event.target).checked)" [disabled]="ocupado || restaurarGestor || dados.erro || !podeMunicipal(g.cidade)"> Toda a cidade
+          </label>
+          <div class="vinculos">
+            <label *ngFor="let s of g.itens"><input type="checkbox" [checked]="vinculos.includes(s.id || '')" [disabled]="ocupado || restaurarGestor || cidadesMunicipais.includes(g.cidade) || dados.erro || global(u.uid, dados.membros)" (change)="alternar(s.id || '', $any($event.target).checked)">{{ s.nomeSetor }}</label>
+          </div>
+        </div>
+      </div>
+      <small *ngIf="!gruposFiltrados.length">Nenhuma cidade ou setor encontrado.</small>
       <ng-container *ngIf="perfilLocal || restauracaoLocal">
         <div class="filtro-vinculo" *ngFor="let id of vinculos">
           <label [attr.for]="'igreja-'+id"><ng-container *ngFor="let setor of dados.setores"><span *ngIf="setor.id === id">{{setor.nomeSetor}} — Igreja</span></ng-container></label>
@@ -66,14 +61,15 @@
           </select>
         </div>
       </ng-container>
+      <div class="vinculo-acoes">
       <button
         type="button"
         (click)="salvarVinculos()"
         [disabled]="
           !escritaLiberada ||
           ocupado ||
-          !vinculos.length ||
-          restaurarGestor || !vinculosAlterados || !igrejasCompletas || dados.erro || global(u.uid, dados.membros)
+          !vinculosValidos ||
+          restaurarGestor || !vinculosAlterados || dados.erro || global(u.uid, dados.membros)
         "
       >
         Salvar vínculos
@@ -84,6 +80,7 @@
         <button type="button" [disabled]="ocupado || !!acaoGlobal" (click)="acaoGlobal = global(u.uid, dados.membros) ? 'revogar' : 'autorizar'">{{global(u.uid, dados.membros) ? 'Revogar global' : 'Autorizar global'}}</button>
         <button type="button" *ngIf="global(u.uid, dados.membros)" [disabled]="ocupado || !!acaoGlobal" (click)="acaoGlobal = 'transferir'">Transferir titularidade</button>
       </ng-container>
+      </div>
       <form class="confirmacao-global" *ngIf="acaoGlobal" (ngSubmit)="confirmarAcaoGlobal()">
         <strong>{{acaoGlobal === 'transferir' ? 'Transferir titularidade' : acaoGlobal === 'autorizar' ? 'Autorizar acesso global' : 'Revogar acesso global'}}</strong>
         <label *ngIf="acaoGlobal === 'transferir'"><input type="checkbox" name="manterAnterior" [(ngModel)]="manterAnterior"> Manter acesso global do titular anterior</label>
@@ -100,9 +97,9 @@
       </div>
       <div class="tabela-corpo">
         <ng-container *ngFor="let u of dados.usuarios">
-          <div class="usuario" *ngIf="corresponde(u)">
+          <div class="usuario" *ngIf="corresponde(u)" [style.border-left]="u.perfil === 'gestor' || global(u.uid, dados.membros) ? '3px solid #2674c2' : null">
             <div>
-              <strong>{{ u.nome }}</strong
+              <strong [style.color]="u.perfil === 'gestor' || global(u.uid, dados.membros) ? '#2674c2' : null">{{ u.nome }}</strong
               ><small>{{ u.email }}</small>
             </div>
             <div>
@@ -135,6 +132,7 @@
               >
             </div>
             <div class="acoes-gestor" *ngIf="u.uid as uid">
+              <button type="button" *ngIf="podeEditar(u, dados)" [disabled]="ocupado" (click)="editarUsuario.emit(u)"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</button>
               <button
                 type="button"
                 (click)="editarVinculos(u, dados.setores)"
@@ -149,4 +147,3 @@
       </div>
     </div>
   </section>
-</div>

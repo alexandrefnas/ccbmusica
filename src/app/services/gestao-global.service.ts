@@ -9,6 +9,7 @@ import {
   runTransaction,
 } from '@angular/fire/firestore';
 import { authState } from '@angular/fire/auth';
+import { cidadesGabaritosDoUsuario, type Usuarios } from './auth.service';
 import { catchError, map, of, switchMap, shareReplay } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
@@ -59,7 +60,7 @@ export class GestaoGlobalService {
     });
   }
 
-  async definirSetores(uid: string, ids: string[], igrejas: Record<string, string> = {}): Promise<void> {
+  async definirSetores(uid: string, ids: string[], igrejas: Record<string, string> = {}, cidades?: string[], original?: Usuarios): Promise<void> {
     const setores = [...new Set(ids.filter(Boolean))];
     if (!setores.length) throw new Error('Selecione pelo menos um setor.');
     await runTransaction(this.db, async tx => {
@@ -73,6 +74,27 @@ export class GestaoGlobalService {
       const dados = usuario.data()!;
       const perfil = dados['perfil'];
       if (!['gestor', 'regional', 'secretario', 'encarregado', 'instrutor'].includes(perfil)) throw new Error('Perfil não autorizado para vínculos setoriais.');
+      if (original && (original.uid !== uid || perfil !== original.perfil || (dados['cidadeGabaritos'] ?? '') !== (original.cidadeGabaritos ?? '') ||
+          JSON.stringify(dados['cidadesGabaritos'] ?? null) !== JSON.stringify(original.cidadesGabaritos ?? null) ||
+          (dados['idSetor'] ?? '') !== (original.idSetor ?? '') || JSON.stringify(dados['idSetores'] ?? []) !== JSON.stringify(original.idSetores ?? []) ||
+          JSON.stringify(dados['igrejasPorSetor'] ?? {}) !== JSON.stringify(original.igrejasPorSetor ?? {}) || (dados['idComum'] ?? '') !== (original.idComum ?? ''))) {
+        throw new Error('Vínculos alterados em outra sessão. Atualize a lista.');
+      }
+      const municipios = [...new Set(cidades ?? cidadesGabaritosDoUsuario(dados as Usuarios))].sort();
+      if (municipios.length && perfil !== 'gestor') throw new Error('Responsabilidade municipal restrita a gestores.');
+      for (const municipio of municipios) {
+        if (typeof municipio !== 'string' || !municipio || municipio.length > 150 || municipio.includes('/') || municipio === '.' || municipio === '..') throw new Error('Responsabilidade municipal inválida.');
+        const cadastro = await tx.get(doc(this.db, 'cidadesGabaritos', municipio));
+        const idsCidade = cadastro.data()?.['setores'];
+        const idsReais = documentos.filter(s => {
+          const d = s.data();
+          return typeof d?.['nomeCidade'] === 'string' && typeof d?.['estado'] === 'string' && !!d['nomeCidade'].trim() && !!d['estado'].trim() &&
+            `${d['nomeCidade'].trim()} - ${d['estado'].trim()}` === municipio;
+        }).map(s => s.id);
+        if (!Array.isArray(idsCidade) || !idsCidade.length || idsCidade.length !== idsReais.length || !idsCidade.every(id => idsReais.includes(id))) {
+          throw new Error('Confira todos os setores de ' + municipio + ' antes de salvar.');
+        }
+      }
       const local = ['encarregado', 'instrutor'].includes(perfil);
       const principal = dados['idSetor'] || '';
       const idSetor = setores.includes(principal) ? principal : setores[0];
@@ -86,7 +108,8 @@ export class GestaoGlobalService {
           mapa[setor] = igreja;
         }
       }
-      tx.update(usuario.ref, { idSetores: setores, idSetor, igrejasPorSetor: mapa, idComum: local ? mapa[idSetor] : '' });
+      tx.update(usuario.ref, { idSetores: setores, idSetor, igrejasPorSetor: mapa, idComum: local ? mapa[idSetor] : '',
+        cidadesGabaritos: municipios, cidadeGabaritos: '' });
     });
   }
 
@@ -132,7 +155,7 @@ export class GestaoGlobalService {
           mapa[setor] = igreja;
         }
       }
-      tx.update(usuario.ref, { perfil, idSetor, idComum: local ? mapa[idSetor] : '', igrejasPorSetor: mapa, perfilAnteriorGestor: '', igrejasAnterioresGestor: {}, comumAnteriorGestor: '', setorAnteriorGestor: '' });
+      tx.update(usuario.ref, { perfil, idSetor, idComum: local ? mapa[idSetor] : '', igrejasPorSetor: mapa, perfilAnteriorGestor: '', igrejasAnterioresGestor: {}, comumAnteriorGestor: '', setorAnteriorGestor: '', cidadeGabaritos: '', cidadesGabaritos: [] });
     });
   }
 
