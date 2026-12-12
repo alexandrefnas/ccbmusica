@@ -5,8 +5,7 @@ import { AuthService, Acessos } from '../../services/auth.service';
 import { AppComponent } from '../../app.component';
 import { ContextoSetorService } from '../../services/contexto-setor.service';
 import { GestaoGlobalService } from '../../services/gestao-global.service';
-import { FirestoreService } from '../../services/firestore.service';
-import { combineLatest, map, switchMap, of } from 'rxjs';
+import { combineLatest, map } from 'rxjs';
 
 @Component({ selector: 'tcx-menu', standalone: true, imports: [CommonModule, RouterModule], templateUrl: './menu.component.html', styleUrl: './menu.component.css' })
 export class MenuComponent {
@@ -15,7 +14,6 @@ export class MenuComponent {
   private appcomp = inject(AppComponent);
   private contexto = inject(ContextoSetorService);
   private gestao = inject(GestaoGlobalService);
-  private firestore = inject(FirestoreService);
   cadastros = [
     {
       label: 'Alunos',
@@ -111,15 +109,18 @@ export class MenuComponent {
   ];
 
 
-  readonly menu$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
-    switchMap(([usuario, acesso, setor]) => {
+  readonly menu$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$, this.contexto.setores$]).pipe(
+    map(([usuario, acesso, setor, setores]) => {
+      if (!usuario?.uid || !acesso.pronto || acesso.uid !== usuario.uid || !this.contexto.contextoPronto(usuario.uid)) {
+        return { ativo: false, selecionar: false, grupos: [], titulo: 'Carregando acessos...' };
+      }
       const ativo = !!setor && this.contexto.podeEntrar(setor);
       const selecionar = this.contexto.podeSelecionar;
-      const filtrar = (itens: typeof this.cadastros) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
+      const filtrar = (itens: MenuComponent['cadastros']) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
       const cadastrosVisiveis = ativo ? filtrar(this.cadastros) : [];
       const avaliacoesVisiveis = ativo ? filtrar(this.avaliacoes) : [];
-      const manutencaoVisivel = filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs', 'usuarios'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores')));
-      const gabaritosVisiveis = [...(usuario?.acessos?.gabaritos?.read === true ? [{ label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: 'gabaritos', icon: 'bi bi-clipboard-check' }] : [])];
+      const manutencaoVisivel = filtrar(this.manutencao.filter(p => ativo || (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs', 'usuarios'].includes(p.tabela)) || ['setores', 'instrumentos'].includes(p.tabela)));
+      const gabaritosVisiveis = [...(this.auth.temPermissao('gabaritos', 'read') ? [{ label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: 'gabaritos', icon: 'bi bi-clipboard-check' }] : [])];
       const grupos = [
         { titulo: 'Acompanhamento', itens: [...cadastrosVisiveis.filter(p => p.tabela === 'candidatos'), ...avaliacoesVisiveis] },
         { titulo: 'Planejamento', itens: [...cadastrosVisiveis.filter(p => p.tabela === 'grupoExames'), ...manutencaoVisivel.filter(p => p.tabela === 'criterios'), ...gabaritosVisiveis] },
@@ -128,7 +129,7 @@ export class MenuComponent {
         { titulo: 'Minha conta', itens: usuario ? this.outros : [] }
       ].filter(g => g.itens.length);
       const base = { ativo, selecionar, grupos, titulo: ativo ? 'Setor ativo' : acesso.global ? 'Gestão global' : 'Setores autorizados' };
-      return ativo ? this.firestore.getSetor().pipe(map(setores => ({ ...base, titulo: setores.find(s => s.id === setor)?.nomeSetor || base.titulo }))) : of(base);
+      return ativo ? { ...base, titulo: setores.find(s => s.id === setor)?.nomeSetor || base.titulo } : base;
     })
   );
   fecharMenuMobile(): void { this.appcomp.fecharMenuMobile(); }

@@ -33,6 +33,7 @@ import {
 } from 'firebase/auth';
 import {
   BehaviorSubject,
+  catchError,
   combineLatest,
   filter,
   firstValueFrom,
@@ -40,8 +41,10 @@ import {
   Observable,
   of,
   shareReplay,
+  startWith,
   switchMap,
   take,
+  timeout,
 } from 'rxjs';
 import { firebaseConfig } from '../../firebase.config';
 // import { Functions, httpsCallable } from '@angular/fire/functions';
@@ -104,7 +107,9 @@ export class AuthService {
   private router = inject(Router);
 
   authUserSnapshot: Usuarios | null = null;
-  globalAutorizado = false;
+  private globalSessao = false;
+  private uidSessao: string | null = null;
+  get globalAutorizado(): boolean { return !!this.usuario && this.globalSessao; }
 
   public authInicializado$ = new BehaviorSubject<boolean>(false);
   public usuarioLogado$ = new BehaviorSubject<Usuarios | null>(null);
@@ -119,30 +124,53 @@ export class AuthService {
 
     this.currentUserData$ = this.currentUser$.pipe(
       switchMap((userAuth) => {
+        this.limparSessao();
         if (!userAuth) {
-          this.authUserSnapshot = null;
-          this.usuarioLogado$.next(null);
           this.authInicializado$.next(true);
           return of(null);
         }
 
-        // console.log('APP iniciou em:', window.location.pathname);
-        const ref = doc(this.firestore, 'usuarios', userAuth.uid);
-
-        return docData(ref, { idField: 'uid' }).pipe(
-          map((usuario) => {
-            this.authUserSnapshot = usuario as Usuarios;
-            this.usuarioLogado$.next(usuario as Usuarios);
+        const uid = userAuth.uid as string;
+        const perfil$ = docData(doc(this.firestore, 'usuarios', uid), { idField: 'uid' }).pipe(
+          map(usuario => (usuario as Usuarios | undefined) ?? null),
+          catchError(erro => { console.error('Falha ao carregar usuário:', erro); return of(null); }),
+        );
+        return combineLatest([perfil$, this.gestao.acesso$]).pipe(
+          filter(([, acesso]) => acesso.uid === uid && acesso.pronto && this.auth.currentUser?.uid === uid),
+          map(([usuario, acesso]) => {
+            this.authUserSnapshot = usuario;
+            this.globalSessao = !!usuario && acesso.global;
+            this.uidSessao = uid;
+            this.usuarioLogado$.next(usuario);
             this.authInicializado$.next(true);
-            return usuario as Usuarios;
+            return usuario;
           }),
+          startWith(null),
         );
       }),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
-
-    this.gestao.acesso$.subscribe(acesso => this.globalAutorizado = acesso.global);
     this.currentUserData$.subscribe();
+  }
+
+  private limparSessao(): void {
+    this.authUserSnapshot = null;
+    this.globalSessao = false;
+    this.uidSessao = null;
+    this.authInicializado$.next(false);
+    this.usuarioLogado$.next(null);
+  }
+
+  // Não aceita o replay da conta anterior nem o estado intermediário do login.
+  async aguardarSessao(uid: string): Promise<Usuarios | null> {
+    const usuario = await firstValueFrom(this.currentUserData$.pipe(
+      filter(dados => this.authInicializado$.value && this.uidSessao === uid && this.auth.currentUser?.uid === uid && (!dados || dados.uid === uid)),
+      take(1), timeout(20000),
+    )) as Usuarios | null;
+    if (!usuario) return null;
+    const contexto = this.injector.get(ContextoSetorService);
+    await firstValueFrom(contexto.setores$.pipe(filter(() => contexto.contextoPronto(uid)), take(1), timeout(20000)));
+    return this.usuario?.uid === uid ? this.usuario : null;
   }
 
   async aguardarAuth(): Promise<User | null> {
@@ -159,19 +187,22 @@ export class AuthService {
 
     const cred = await signInWithEmailAndPassword(this.auth, email, senha);
 
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('authCache', 'logado');
-    }
-    const ref = doc(this.firestore, 'usuarios', cred.user.uid);
-    const snap = await getDoc(ref);
-
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        uid: cred.user.uid,
-        email: cred.user.email,
-        nome: '',
-        perfil: 'usuario',
-      });
+    try {
+      const ref = doc(this.firestore, 'usuarios', cred.user.uid);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          uid: cred.user.uid,
+          email: cred.user.email,
+          nome: '',
+          perfil: 'usuario',
+        });
+      }
+      if (!await this.aguardarSessao(cred.user.uid)) throw new Error('Não foi possível carregar o usuário.');
+      if (typeof window !== 'undefined') localStorage.setItem('authCache', 'logado');
+    } catch (erro) {
+      if (this.auth.currentUser?.uid === cred.user.uid) await this.logout();
+      throw erro;
     }
   }
 
@@ -180,8 +211,8 @@ export class AuthService {
       localStorage.removeItem('authCache');
     }
 
-    this.authUserSnapshot = null;
-    this.authInicializado$.next(false);
+    this.limparSessao();
+    this.injector.get(ContextoSetorService).sair();
 
     await signOut(this.auth);
 
@@ -198,11 +229,11 @@ export class AuthService {
   }
 
   get estaLogado(): boolean {
-    return !!this.authUserSnapshot;
+    return !!this.usuario;
   }
 
   get usuario() {
-    return this.authUserSnapshot;
+    return this.authUserSnapshot?.uid === this.auth.currentUser?.uid ? this.authUserSnapshot : null;
   }
 
   getUsuarioAtualObservable() {
@@ -210,7 +241,7 @@ export class AuthService {
   }
 
   temPermissao(tabela: keyof Acessos, tipo: keyof PermissoesCRUD): boolean {
-    const usuario = this.authUserSnapshot;
+    const usuario = this.usuario;
 
     if (!usuario) return false;
 
@@ -218,14 +249,19 @@ export class AuthService {
     if (tabela === 'relatorioGabaritos') return tipo === 'read' && usuario.acessos?.relatorioGabaritos?.read === true;
     if (tabela === 'gabaritos') return usuario.acessos?.gabaritos?.[tipo] === true && (tipo === 'read' || usuario.acessos?.gabaritos?.read === true);
     if (this.globalAutorizado) return true;
-    if (tabela === 'setores' || tabela === 'igrejas') {
-      if (tipo === 'read') return usuario.perfil === 'gestor' || usuario.acessos?.[tabela]?.read === true;
-      return usuario.perfil === 'gestor' && tipo !== 'delete';
-    }
-    if (tabela === 'instrumentos' && tipo !== 'read') return false;
-    if (usuario.perfil === 'gestor') return true;
+    if (usuario.acessos?.[tabela]?.[tipo] !== true) return false;
 
-    return usuario.acessos?.[tabela]?.[tipo] === true;
+    // Operações estruturais ainda protegidas pelas regras aprovadas.
+    if (tabela === 'instrumentos' || tabela === 'logs') return tipo === 'read';
+    if (tabela === 'usuarios' && tipo === 'delete') return false;
+    if (tabela === 'setores') {
+      if (tipo === 'delete') return false;
+      if (tipo === 'create') return usuario.perfil === 'gestor'; // cadastro + vínculo atômico
+      if (tipo === 'update') return !['encarregado','instrutor'].includes(usuario.perfil);
+    }
+    if (tabela === 'igrejas' && (tipo === 'create' || tipo === 'delete'))
+      return !['encarregado','instrutor'].includes(usuario.perfil);
+    return true;
   }
 
   getUsuario(): Observable<Usuarios[]> {
@@ -239,7 +275,7 @@ export class AuthService {
         if (!setor || !contexto.podeEntrar(setor)) return of([] as Usuarios[]);
         const perfis = ['instrutor', 'encarregado', 'secretario', 'regional'];
         const gestor = usuario.perfil === 'gestor';
-        if (!gestor && !usuario.acessos?.usuarios?.read) return of([] as Usuarios[]);
+        if (!this.temPermissao('usuarios', 'read')) return of([] as Usuarios[]);
         const permitidos = gestor ? perfis : perfis.slice(0, perfis.indexOf(usuario.perfil) + 1);
         const local = ['instrutor', 'encarregado'].includes(usuario.perfil);
         if (!permitidos.length || (local && !contexto.idComum)) return of([] as Usuarios[]);
@@ -253,6 +289,7 @@ export class AuthService {
   }
 
   async updateUsuario(uid: string, dados: any, original?: Usuarios) {
+    if (!this.temPermissao('usuarios', 'update') || uid === this.usuario?.uid) throw new Error('Operação não autorizada.');
     const ref = doc(this.firestore, 'usuarios', uid);
     return runTransaction(this.firestore, async tx => {
       const atual = await tx.get(ref);
@@ -353,6 +390,7 @@ export class AuthService {
   // }
 
   async cadastrar(email: string, senha: string, dadosExtras: any) {
+    if (!this.temPermissao('usuarios', 'create')) throw new Error('Operação não autorizada.');
     const secondaryApp =
       getApps().find((app) => app.name === 'secondary') ||
       initializeApp(firebaseConfig, 'secondary');
@@ -379,7 +417,7 @@ export class AuthService {
   }
 
   temAcessoAoRegistro(registro: any): boolean {
-    const usuario = this.authUserSnapshot;
+    const usuario = this.usuario;
 
     if (!usuario) return false;
 

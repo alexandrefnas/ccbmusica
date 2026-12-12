@@ -1,11 +1,77 @@
- :host { display:flex; width:100%; height:100%; min-width:0; }
-.menu { width:100%; overflow-y:auto; padding:12px 0; color:#24364b; }
-.contexto { padding:10px; margin-bottom:8px; background:#eef4fb; border-radius:8px; display:grid; gap:6px; }
-.contexto small { color:#52667e; }
-.contexto strong { overflow-wrap:anywhere; }
-.menu h2 { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#24364b; margin:14px 0 5px; padding:7px 10px; background:#e8eff7; border-left:3px solid #1b4f9c; border-radius:0 4px 4px 0; }
-.menu a, .menu button { display:flex; align-items:center; gap:9px; padding:9px 10px; min-height:36px; width:100%; box-sizing:border-box; border:0; border-radius:6px; text-decoration:none; color:inherit; background:transparent; text-align:left; font:inherit; font-size:13px; cursor:pointer; }
-.menu a:hover, .menu button:hover { background:#e3edf8; }
-.menu a.ativo { background:#1b4f9c; color:white; font-weight:600; }
-.menu a:focus-visible, .menu button:focus-visible { outline:2px solid #1b4f9c; outline-offset:-2px; }
-.menu i { font-size:16px; flex-shrink:0; }
+:host {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+.menu {
+  width: 100%;
+  overflow-y: auto;
+  padding: 12px 0;
+  color: #24364b;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.contexto {
+  padding: 10px;
+  margin-bottom: 8px;
+  background: #eef4fb;
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+}
+.contexto small {
+  color: #52667e;
+}
+.contexto strong {
+  overflow-wrap: anywhere;
+}
+.menu h2 {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #24364b;
+  margin: 14px 0 5px;
+  padding: 7px 10px;
+  background: #e8eff7;
+  border-left: 3px solid #1b4f9c;
+  border-radius: 0 4px 4px 0;
+}
+.menu a,
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  min-height: 36px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 6px;
+  text-decoration: none;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.menu a:hover,
+.menu button:hover {
+  background: #e3edf8;
+}
+.menu a.ativo {
+  background: #1b4f9c;
+  color: white;
+  font-weight: 600;
+}
+.menu a:focus-visible,
+.menu button:focus-visible {
+  outline: 2px solid #1b4f9c;
+  outline-offset: -2px;
+}
+.menu i {
+  font-size: 16px;
+  flex-shrink: 0;
+}

@@ -24,7 +24,8 @@ export class DashboardComponent implements OnInit {
   selecionarSetor(): void { void this.router.navigate(['/selecionar-setor']); }
   sairSetor(): void { this.contexto.sair(); }
   private consultar<T>(colecao: string, ids: string[]) {
-    if (!ids.length) return of([] as T[]);
+    if (!ids.length || (colecao === 'exames' && !this.auth.temPermissao('exames', 'read')) ||
+        (colecao === 'candidatos' && !this.auth.temPermissao('candidatos', 'read'))) return of([] as T[]);
     return combineLatest(ids.map(id => {
       const ref = collection(this.db, colecao);
       const local = this.contexto.restritoComum && ['candidatos', 'exames'].includes(colecao);
@@ -97,7 +98,7 @@ export class DashboardComponent implements OnInit {
       this.setoresPainel = setores.filter(s => !!s.id && this.contexto.podeEntrar(s.id) && (!setor || s.id === setor));
       this.podeSelecionar = !!usuario && (acesso.global || this.contexto.podeSelecionar);
       this.tituloContexto = setor ? (setores.find(s => s.id === setor)?.nomeSetor || 'Setor ativo') : acesso.global ? 'Gestao global' : 'Setores autorizados';
-      this.permitido = !!usuario && (acesso.global || usuario.perfil === 'gestor' || this.auth.temPermissao('candidatos', 'read'));
+      this.permitido = !!usuario && (this.auth.temPermissao('exames', 'read') || this.auth.temPermissao('candidatos', 'read'));
       this.carregando = this.permitido;
       if (!this.permitido || !usuario) return of(null);
       const ids = [...new Set(setores.map(s => s.id).filter((id): id is string => !!id && this.contexto.podeEntrar(id) && (!setor || id === setor)))];
@@ -120,7 +121,7 @@ export class DashboardComponent implements OnInit {
       this.alunos = alunos;
       this.igrejas = igrejas;
       const ids = new Set(this.alunos.map(a => a.id));
-      const permitidos = exames.filter(e => ids.has(e.idAluno));
+      const permitidos = this.auth.temPermissao('candidatos', 'read') ? exames.filter(e => ids.has(e.idAluno)) : exames;
       this.mapaGrupos = new Map(grupos.filter(g => !!g.id).map(g => [g.id!, g]));
       const atuais = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.has(e.idGrupoExame) && this.mapaGrupos.get(e.idGrupoExame)?.concluido !== true);
       this.pendentes = permitidos.filter(e => e.status === 'solicitado').length;

@@ -10,7 +10,9 @@ import {
 } from '@angular/fire/firestore';
 import { authState } from '@angular/fire/auth';
 import { cidadesGabaritosDoUsuario, type Usuarios } from './auth.service';
-import { catchError, map, of, switchMap, shareReplay } from 'rxjs';
+import { catchError, map, of, switchMap, shareReplay, startWith } from 'rxjs';
+
+interface AcessoGlobal { uid: string | null; pronto: boolean; global: boolean; principal: boolean; }
 
 @Injectable({ providedIn: 'root' })
 export class GestaoGlobalService {
@@ -22,35 +24,18 @@ export class GestaoGlobalService {
   }
 
   readonly acesso$ = authState(this.auth).pipe(
-    switchMap((user) =>
-      !user
-        ? of({ global: false, principal: false })
-        : docData(this.membro(user.uid)).pipe(
-            switchMap((member) => {
-              console.log('[GestaoGlobal] UID:', user.uid);
-              console.log('[GestaoGlobal] Membro:', member);
-
-              if (member?.['ativo'] !== true) {
-                return of({ global: false, principal: false });
-              }
-
-              return docData(this.config).pipe(
-                map((config) => {
-                  console.log('[GestaoGlobal] Config:', config);
-
-                  return {
-                    global: true,
-                    principal: config?.['uidPrincipal'] === user.uid,
-                  };
-                }),
-              );
-            }),
-            catchError((erro) => {
-              console.error('[GestaoGlobal]', erro);
-              return of({ global: false, principal: false });
-            }),
-          ),
-    ),
+    switchMap((user) => {
+      if (!user) return of<AcessoGlobal>({ uid: null, pronto: true, global: false, principal: false });
+      const uid = user.uid;
+      const semAcesso: AcessoGlobal = { uid, pronto: true, global: false, principal: false };
+      return docData(this.membro(uid)).pipe(
+        switchMap((member) => member?.['ativo'] !== true ? of(semAcesso) : docData(this.config).pipe(
+          map((config): AcessoGlobal => ({ uid, pronto: true, global: true, principal: config?.['uidPrincipal'] === uid })),
+        )),
+        catchError((erro) => { console.error('[GestaoGlobal]', erro); return of(semAcesso); }),
+        startWith({ ...semAcesso, pronto: false }),
+      );
+    }),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 

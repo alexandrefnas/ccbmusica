@@ -1,19 +1,18 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { combineLatest, filter, map, take } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 
-export const AuthGuard: CanActivateFn = () => {
+export const AuthGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-
-  return combineLatest([auth.authInicializado$, auth.currentUser$]).pipe(
-    filter(([inicializado]) => inicializado === true),
-    take(1),
-    map(([_, userAuth]) => {
-      return userAuth ? true : router.parseUrl('/login');
-    }),
-  );
+  const user = await auth.aguardarAuth();
+  if (!user) return router.parseUrl('/login');
+  try {
+    return await auth.aguardarSessao(user.uid) ? true : router.parseUrl('/sem-permissao');
+  } catch (erro) {
+    console.error('Falha ao validar sessão:', erro);
+    return router.parseUrl('/sem-permissao');
+  }
 };
 
 // import { inject } from '@angular/core';

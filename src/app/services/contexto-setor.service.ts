@@ -3,17 +3,17 @@ import { BehaviorSubject, combineLatest, of, switchMap, map, catchError, shareRe
 import { Firestore, collection, collectionData, doc, docData, query, where } from '@angular/fire/firestore';
 import type { Setor } from './firestore.service';
 import { AuthService, Usuarios } from './auth.service';
-import { GestaoGlobalService } from './gestao-global.service';
 
 @Injectable({ providedIn: 'root' })
 export class ContextoSetorService {
   private auth = inject(AuthService);
-  private gestao = inject(GestaoGlobalService);
   private usuario: Usuarios | null = null;
   private global = false;
   private db = inject(Firestore);
   private setores: Setor[] = [];
   private chave = '';
+  private uidSetoresCarregados: string | null = null;
+  contextoPronto(uid: string): boolean { return this.uidSetoresCarregados === uid && this.auth.usuario?.uid === uid; }
   private ativo = new BehaviorSubject<string | null>(null);
   readonly setorAtivo$ = this.ativo.asObservable();
   get idSetor(): string | null {
@@ -50,10 +50,11 @@ export class ContextoSetorService {
     return fontes.length ? combineLatest(fontes).pipe(map(grupos => [...new Map(grupos.flat().filter(s => !!s.id).map(s => [s.id!,s])).values()])) : of([] as Setor[]);
   }
 
-  readonly setores$ = combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$]).pipe(
-    switchMap(([usuario, acesso]) => {
+  readonly setores$ = this.auth.getUsuarioAtualObservable().pipe(
+    switchMap(usuario => {
       this.usuario = usuario ?? null;
-      this.global = acesso.global;
+      this.global = !!usuario && this.auth.globalAutorizado;
+      this.uidSetoresCarregados = null;
       this.setores = [];
       const chave = usuario?.uid ? `ccbmusica:setor:${usuario.uid}` : '';
       if (chave !== this.chave) {
@@ -66,6 +67,7 @@ export class ContextoSetorService {
     }),
     map(setores => {
       this.setores = setores;
+      this.uidSetoresCarregados = this.usuario?.uid ?? null;
       const salvo = this.chave ? sessionStorage.getItem(this.chave) : null;
       const candidato = salvo && this.podeEntrar(salvo) && setores.some(s => s.id === salvo) ? salvo :
         !this.podeSelecionar && setores.length === 1 ? setores[0].id! : null;
@@ -101,7 +103,7 @@ export class ContextoSetorService {
   constructor() { this.setores$.subscribe(); }
 
   podeEntrar(idSetor: string): boolean {
-    if (!idSetor || !this.usuario) return false;
+    if (!idSetor || !this.usuario?.uid || !this.contextoPronto(this.usuario.uid)) return false;
     if (this.global) return true;
     return this.setoresAutorizados.includes(idSetor);
   }
