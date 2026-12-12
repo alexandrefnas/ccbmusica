@@ -143,6 +143,7 @@
                   placeholder=""
                   [niveisLimitados]="listaSetoresSelect"
                   [formControl]="getControl('idSetor')"
+                  [required]="true"
                   errorMessage="Campo obrigatório"
                 />
               </div>
@@ -154,6 +155,7 @@
                 placeholder=""
                 [niveisLimitados]="listaComunsSelect"
                 [formControl]="getControl('idComum')"
+                [required]="true"
                 errorMessage="Campo obrigatório"
               />
             </div>
@@ -222,6 +224,12 @@
           </div>
 
           <div class="form-grid">
+            <div class="campo">
+              <tcx-select label="Setor" placeholder="" [niveisLimitados]="listaSetoresSelect" [formControl]="getControl('idSetor')" [required]="true" errorMessage="Campo obrigatório" />
+            </div>
+            <div class="campo">
+              <tcx-select label="Comum" placeholder="" [niveisLimitados]="listaComunsSelect" [formControl]="getControl('idComum')" [required]="true" errorMessage="Campo obrigatório" />
+            </div>
             <div class="campo">
               @if (perfilProtegido || !gestaoGlobal) {
                 <span>Perfil: {{ dadosParaEditar?.perfil | titlecase }}</span>
@@ -294,7 +302,7 @@
                 type="submit"
                 [labelOn]="true"
                 icon="bi bi-floppy"
-                [disabled]="!houveAlteracao || carregando"
+                [disabled]="!houveAlteracao || carregando || !origemValida"
               />
             </div>
           </div>

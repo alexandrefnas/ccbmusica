@@ -275,7 +275,31 @@ export class AuthService {
         if (['read','create','update','delete'].some(k => corrente?.[k] !== anterior?.[k as keyof PermissoesCRUD])) throw new Error('Permissões alteradas em outra sessão.');
         acessos[modulo] = crud;
       }
-      tx.update(ref, { acessos, ...(dados.perfil !== antes['perfil'] ? { perfil: dados.perfil } : {}) });
+      const setor = dados.idSetor || '';
+      const comum = dados.idComum || '';
+      const mudouOrigem = setor !== (antes['idSetor'] ?? '') || comum !== (antes['idComum'] ?? '');
+      const mudouPerfil = dados.perfil !== antes['perfil'];
+      const patch: Partial<Pick<Usuarios, 'acessos' | 'perfil' | 'idSetor' | 'idComum' | 'idSetores' | 'igrejasPorSetor'>> = { acessos };
+      if (mudouOrigem || mudouPerfil) {
+        if ((antes['idComum'] ?? '') !== (original.idComum ?? '') ||
+          JSON.stringify(antes['igrejasPorSetor'] ?? {}) !== JSON.stringify(original.igrejasPorSetor ?? {})) throw new Error('Comum alterada em outra sessão. Atualize a lista.');
+        if (!setor || !comum) throw new Error('Setor e comum obrigatórios.');
+        const igreja = await tx.get(doc(this.firestore, 'igrejas', comum));
+        if (!igreja.exists() || igreja.data()['idSetor'] !== setor) throw new Error('Comum incompatível com o setor.');
+        const ids: string[] = antes['idSetores'] ?? [];
+        const novosIds = ids.length ? [...new Set(ids.map(id => id === antes['idSetor'] ? setor : id).concat(setor))] : [];
+        const local = ['encarregado','instrutor'].includes(dados.perfil);
+        const mapa: Record<string,string> = { ...(antes['igrejasPorSetor'] ?? {}) };
+        if (antes['idSetor'] !== setor) delete mapa[antes['idSetor']];
+        if (local && novosIds.length) mapa[setor] = comum;
+        const igrejas = local && novosIds.length ? Object.fromEntries(Object.entries(mapa).filter(([id]) => novosIds.includes(id))) : {};
+        patch['idSetor'] = setor;
+        patch['idComum'] = comum;
+        if (ids.length && JSON.stringify(ids) !== JSON.stringify(novosIds)) patch['idSetores'] = novosIds;
+        if (JSON.stringify(igrejas) !== JSON.stringify(antes['igrejasPorSetor'] ?? {})) patch['igrejasPorSetor'] = igrejas;
+      }
+      if (mudouPerfil) patch['perfil'] = dados.perfil;
+      tx.update(ref, patch);
     });
   }
 

@@ -109,6 +109,24 @@ export class UsuariosComponent implements OnInit {
   get gestaoGlobal(): boolean { return this.auth.globalAutorizado; }
   get setorSelecionado(): boolean { return !!this.contexto.idSetor; }
   get perfilProtegido(): boolean { return this.dadosParaEditar?.perfil === 'gestor' || this.dadosParaEditar?.perfil === 'admin'; }
+  get podeEditarOrigem(): boolean {
+    const alvo = this.dadosParaEditar as Usuarios | null;
+    if (!alvo) return false;
+    if (this.gestaoGlobal) return true;
+    if (this.contexto.restritoComum || alvo.idSetor !== this.contexto.idSetor) return false;
+    return this.auth.usuario?.perfil === 'gestor' ? this.abrangencia.podeConceder(alvo) : !(alvo.idSetores?.length);
+  }
+  get origemValida(): boolean {
+    const setor = this.getControl('idSetor').value;
+    const comum = this.getControl('idComum').value;
+    return !!setor && !!comum && this.listaComuns.some(i => i.id === comum && i.idSetor === setor);
+  }
+  private atualizarComunsOrigem(): void {
+    const setor = this.getControl('idSetor').value;
+    this.listaComunsSelect = this.listaComuns.filter(i => i.idSetor === setor &&
+      (!this.contexto.restritoComum || i.id === this.contexto.idComum))
+      .map(i => ({value:i.id!, label:i.nomeCongregacao}));
+  }
   private podeConcederGabaritos(): boolean {
     const alvo = this.dadosParaEditar as Usuarios | null;
     if (!alvo || !this.abrangencia.podeConceder(alvo)) return false;
@@ -353,7 +371,7 @@ export class UsuariosComponent implements OnInit {
     this.getControl('perfil')?.valueChanges.subscribe(
       async (perfil: Perfil) => {
         if (this.ignorarMudancaPerfil) return;
-        if (!perfil) return;
+        if (!perfil || !this.dadosForms.get('acessos')) return;
 
         const mensagem = 'Deseja aplicar as permissões padrão deste perfil?';
 
@@ -379,14 +397,9 @@ export class UsuariosComponent implements OnInit {
 
   escutarMudancaSetor(): void {
     this.getControl('idSetor').valueChanges.subscribe((idSetor) => {
-      this.listaComunsSelect = this.listaComuns
-        .filter((c) => c.idSetor === idSetor)
-        .map((c) => ({
-          value: c.id!,
-          label: c.nomeCongregacao,
-        }));
+      this.atualizarComunsOrigem();
 
-      this.dadosForms.patchValue({ idComum: '' }, { emitEvent: false });
+      this.dadosForms.patchValue({ idComum: this.contexto.restritoComum ? this.contexto.idComum || '' : '' }, { emitEvent: false });
       this.cd.markForCheck();
     });
   }
@@ -420,21 +433,11 @@ export class UsuariosComponent implements OnInit {
         idSetor: this.contexto.idSetor || '',
       });
 
-      this.listaComunsSelect = this.listaComuns
-        .filter((c) =>
-          this.auth.temAcessoAoRegistro({
-            idSetor: c.idSetor,
-            idComum: c.id,
-          }),
-        )
-        .map((c) => ({
-          value: c.id!,
-          label: c.nomeCongregacao,
-        }));
+      this.atualizarComunsOrigem();
 
       if (usuario.perfil === 'encarregado' || usuario.perfil === 'instrutor') {
         this.dadosForms.patchValue({
-          idComum: usuario.idComum || '',
+          idComum: this.contexto.idComum || '',
         });
       }
     }
@@ -446,8 +449,8 @@ export class UsuariosComponent implements OnInit {
       email: ['', [Validators.required, Validators.email]],
       senha: ['', Validators.required],
       perfil: ['', Validators.required],
-      idSetor: [''],
-      idComum: [''],
+      idSetor: ['', Validators.required],
+      idComum: ['', Validators.required],
     });
   }
   // carregarDados(): void {
@@ -506,8 +509,10 @@ export class UsuariosComponent implements OnInit {
       }));
     });
 
-    this.firestoreService.getIgrejas().subscribe((igrejas) => {
+    this.firestoreService.getIgrejas(true).subscribe((igrejas) => {
       this.listaComuns = igrejas;
+      this.atualizarComunsOrigem();
+      this.cd.markForCheck();
     });
   }
 
@@ -683,8 +688,13 @@ export class UsuariosComponent implements OnInit {
         usuarioLogado?.perfil === 'encarregado' ||
         usuarioLogado?.perfil === 'instrutor'
       ) {
-        idComumFinal = usuarioLogado?.idComum || '';
+        idComumFinal = this.contexto.idComum || '';
       }
+    }
+    if (!idComumFinal || !this.listaComuns.some(i => i.id === idComumFinal && i.idSetor === idSetorFinal)) {
+      this.carregando = false;
+      this.alertService.aviso('Selecione uma comum válida do setor.');
+      return;
     }
     // só admin pode criar admin
     // if (this.perfil === 'admin' && usuarioLogado?.perfil !== 'admin') {
@@ -740,6 +750,9 @@ export class UsuariosComponent implements OnInit {
     const anterior = JSON.parse(this.valorOriginalFormulario);
     const perfil = this.perfilProtegido || !this.gestaoGlobal ? alvo.perfil : dados.perfil;
     if (perfil !== alvo.perfil && !this.podeGerenciarPerfil(perfil)) return;
+    if (!this.origemValida) { this.alertService.aviso('Informe o setor e a comum do usuário.'); return; }
+    const mudouOrigem = dados.idSetor !== (alvo.idSetor || '') || dados.idComum !== (alvo.idComum || '');
+    if (mudouOrigem && !this.podeEditarOrigem) { this.alertService.aviso('Sem autorização para alterar a origem.'); return; }
     const alterados: Record<string, PermissoesCRUD> = {};
     for (const modulo of this.todosModulos) {
       const valor = dados.acessos[modulo] as PermissoesCRUD;
@@ -753,16 +766,16 @@ export class UsuariosComponent implements OnInit {
       }
       alterados[modulo] = valor;
     }
-    if (!Object.keys(alterados).length && perfil === alvo.perfil) return;
+    if (!Object.keys(alterados).length && perfil === alvo.perfil && !mudouOrigem) return;
     this.carregando = true;
     try {
       if (!(await this.alertService.confirmar(`Deseja realmente alterar o acesso de ${alvo.nome}?`))) return;
-      await this.auth.updateUsuario(alvo.uid, { perfil, acessosAlterados: alterados }, alvo);
+      await this.auth.updateUsuario(alvo.uid, { perfil, idSetor: dados.idSetor, idComum: dados.idComum, acessosAlterados: alterados }, alvo);
       this.snackBar.open('Atualizado com sucesso!', 'Fechar', { duration: 3000 });
       this.voltarParaLista();
     } catch (error) {
       console.error(error);
-      this.snackBar.open('Erro ao atualizar usuário. Confira as permissões e atualize a lista.', 'Fechar', { duration: 3000 });
+      this.snackBar.open('Erro ao atualizar usuário: ' + (error instanceof Error ? error.message : 'Confira as permissões.'), 'Fechar', { duration: 6000 });
     } finally { this.carregando = false; }
   }
 
@@ -829,8 +842,8 @@ export class UsuariosComponent implements OnInit {
     this.dadosParaEditar = { ...select };
     this.dadosForms = this.fb.group({
       perfil: [''],
-      idSetor: [''],
-      idComum: [''],
+      idSetor: ['', Validators.required],
+      idComum: ['', Validators.required],
       acessos: this.fb.group({
         gabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         candidatos: this.fb.group({
@@ -928,12 +941,9 @@ export class UsuariosComponent implements OnInit {
       this.dadosForms.get('acessos')?.disable({ emitEvent: false });
     }
 
-    this.listaComunsSelect = this.listaComuns
-      .filter((c) => c.idSetor === select.idSetor)
-      .map((c) => ({
-        value: c.id!,
-        label: c.nomeCongregacao,
-      }));
+    this.atualizarComunsOrigem();
+    if (!this.gestaoGlobal) this.getControl('idSetor').disable({ emitEvent: false });
+    if (!this.podeEditarOrigem) this.getControl('idComum').disable({ emitEvent: false });
 
     this.valorOriginalFormulario = JSON.stringify(
       this.dadosForms.getRawValue(),

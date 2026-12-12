@@ -607,10 +607,10 @@ export class FirestoreService {
     return this.criarComLog<Igrejas>('igrejas', dados);
   }
 
-  getIgrejas(): Observable<Igrejas[]> {
+  getIgrejas(todasNaGestaoGlobal = false): Observable<Igrejas[]> {
     return combineLatest([this.gestao.acesso$, this.contexto.setorAtivo$]).pipe(
       switchMap(([acesso, setor]) =>
-        acesso.global && !setor
+        acesso.global && (!setor || todasNaGestaoGlobal)
           ? (collectionData(collection(this.firestore, 'igrejas'), {
               idField: 'id',
             }) as Observable<Igrejas[]>)

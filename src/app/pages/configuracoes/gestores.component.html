@@ -47,19 +47,22 @@
             <input type="checkbox" [checked]="cidadesMunicipais.includes(g.cidade)" (change)="alterarMunicipal(g.cidade, $any($event.target).checked)" [disabled]="ocupado || restaurarGestor || dados.erro || !podeMunicipal(g.cidade)"> Toda a cidade
           </label>
           <div class="vinculos">
-            <label *ngFor="let s of g.itens"><input type="checkbox" [checked]="vinculos.includes(s.id || '')" [disabled]="ocupado || restaurarGestor || cidadesMunicipais.includes(g.cidade) || dados.erro || global(u.uid, dados.membros)" (change)="alternar(s.id || '', $any($event.target).checked)">{{ s.nomeSetor }}</label>
+            <label *ngFor="let s of g.itens"><input type="checkbox" [checked]="vinculos.includes(s.id || '')" [disabled]="ocupado || restaurarGestor || s.id === u.idSetor || cidadesMunicipais.includes(g.cidade) || dados.erro || global(u.uid, dados.membros)" (change)="alternar(s.id || '', $any($event.target).checked)">{{ s.nomeSetor }}<small *ngIf="s.id === u.idSetor"> (origem)</small></label>
           </div>
         </div>
       </div>
       <small *ngIf="!gruposFiltrados.length">Nenhuma cidade ou setor encontrado.</small>
-      <ng-container *ngIf="perfilLocal || restauracaoLocal">
-        <div class="filtro-vinculo" *ngFor="let id of vinculos">
+      <small *ngIf="restauracaoLocal">Comuns adicionais são opcionais. Sem comum definida, o setor adicional não concede acesso local. A comum de origem é alterada em Editar usuário.</small>
+       <ng-container *ngIf="perfilLocal || restauracaoLocal">
+        <ng-container *ngFor="let id of vinculos">
+        <div class="filtro-vinculo" *ngIf="id !== u.idSetor">
           <label [attr.for]="'igreja-'+id"><ng-container *ngFor="let setor of dados.setores"><span *ngIf="setor.id === id">{{setor.nomeSetor}} — Igreja</span></ng-container></label>
           <select [id]="'igreja-'+id" [(ngModel)]="igrejasPorSetor[id]" [disabled]="ocupado">
             <option value="">Selecione a igreja</option>
             <option *ngFor="let igreja of igrejasDoSetor((igrejas$ | async) || [], id)" [ngValue]="igreja.id">{{igreja.nomeCongregacao}}</option>
           </select>
         </div>
+        </ng-container>
       </ng-container>
       <div class="vinculo-acoes">
       <button

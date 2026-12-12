@@ -96,19 +96,22 @@ export class GestaoGlobalService {
         }
       }
       const local = ['encarregado', 'instrutor'].includes(perfil);
-      const principal = dados['idSetor'] || '';
-      const idSetor = setores.includes(principal) ? principal : setores[0];
+      const idSetor = dados['idSetor'] || '';
+      const idComum = dados['idComum'] || '';
+      if (!idSetor || !idComum || !setores.includes(idSetor)) throw new Error('Regularize setor e comum em Editar usuário. O setor de origem não pode ser removido nos vínculos.');
+      const origem = await tx.get(doc(this.db, 'igrejas', idComum));
+      if (!origem.exists() || origem.data()['idSetor'] !== idSetor) throw new Error('Comum de origem inválida. Corrija em Editar usuário.');
       const mapa: Record<string, string> = {};
       if (local) {
         for (const setor of setores) {
-          const igreja = igrejas[setor];
+          const igreja = setor === idSetor ? idComum : igrejas[setor];
           if (!igreja) throw new Error('Selecione uma igreja para cada setor.');
           const registro = await tx.get(doc(this.db, 'igrejas', igreja));
           if (!registro.exists() || registro.data()['idSetor'] !== setor) throw new Error('Igreja incompatível com o setor.');
           mapa[setor] = igreja;
         }
       }
-      tx.update(usuario.ref, { idSetores: setores, idSetor, igrejasPorSetor: mapa, idComum: local ? mapa[idSetor] : '',
+      tx.update(usuario.ref, { idSetores: setores, igrejasPorSetor: mapa,
         cidadesGabaritos: municipios, cidadeGabaritos: '' });
     });
   }
@@ -123,10 +126,15 @@ export class GestaoGlobalService {
       const dados = usuario.data();
       if (gestor.data()?.['ativo'] !== true || alvo.data()?.['ativo'] === true || !dados || dados['desativado'] === true || !['regional','secretario','encarregado','instrutor'].includes(dados['perfil'])) throw new Error('Promoção não autorizada.');
       const ids: string[] = [...new Set<string>(dados['idSetores']?.length ? dados['idSetores'] : dados['idSetor'] ? [dados['idSetor']] : [])];
-      if (!ids.length) throw new Error('Usuário sem setor autorizado.');
+      const origem = dados['idSetor'] || '';
+      const comum = dados['idComum'] || '';
+      if (!origem || !comum) throw new Error('Informe setor e comum em Editar usuário antes de promover.');
+      const igreja = await tx.get(doc(this.db, 'igrejas', comum));
+      if (!igreja.exists() || igreja.data()['idSetor'] !== origem) throw new Error('Comum de origem inválida. Corrija em Editar usuário.');
+      if (!ids.includes(origem)) ids.push(origem);
       const setores = await Promise.all(ids.map(id => tx.get(doc(this.db, 'setores', id))));
       if (setores.some(s => !s.exists())) throw new Error('Setor inexistente.');
-      tx.update(usuario.ref, { perfilAnteriorGestor: dados['perfil'], igrejasAnterioresGestor: dados['igrejasPorSetor'] ?? {}, comumAnteriorGestor: dados['idComum'] ?? '', setorAnteriorGestor: dados['idSetor'] ?? '', perfil: 'gestor', idSetores: ids, idSetor: ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0], idComum: '', igrejasPorSetor: {} });
+      tx.update(usuario.ref, { perfilAnteriorGestor: dados['perfil'], igrejasAnterioresGestor: dados['igrejasPorSetor'] ?? {}, comumAnteriorGestor: dados['idComum'] ?? '', setorAnteriorGestor: dados['idSetor'] ?? '', perfil: 'gestor', idSetores: ids, igrejasPorSetor: {} });
     });
   }
 
@@ -143,19 +151,23 @@ export class GestaoGlobalService {
       if (!['regional','secretario','encarregado','instrutor'].includes(perfil)) throw new Error('Perfil anterior não registrado.');
       const ids: string[] = dados['idSetores'] ?? [];
       if (!ids.length) throw new Error('Usuário sem setor autorizado.');
-      const idSetor = ids.includes(dados['idSetor']) ? dados['idSetor'] : ids[0];
+      const idSetor = dados['idSetor'] || '';
+      const idComum = dados['idComum'] || '';
+      if (!idSetor || !idComum || !ids.includes(idSetor)) throw new Error('Informe setor e comum em Editar usuário antes de remover a função.');
+      const origem = await tx.get(doc(this.db, 'igrejas', idComum));
+      if (!origem.exists() || origem.data()['idSetor'] !== idSetor) throw new Error('Comum de origem inválida. Corrija em Editar usuário.');
       const local = ['encarregado','instrutor'].includes(perfil);
       const mapa: Record<string, string> = {};
       if (local) {
         for (const setor of ids) {
-          const igreja = igrejas[setor] || dados['igrejasAnterioresGestor']?.[setor] || (setor === dados['setorAnteriorGestor'] ? dados['comumAnteriorGestor'] : '');
-          if (!igreja) throw new Error('Selecione uma igreja para cada setor.');
+          const igreja = setor === idSetor ? idComum : igrejas[setor] || (setor !== dados['setorAnteriorGestor'] ? dados['igrejasAnterioresGestor']?.[setor] : '');
+          if (!igreja) continue; // Setor adicional sem comum explícita não dá acesso local.
           const registro = await tx.get(doc(this.db, 'igrejas', igreja));
           if (!registro.exists() || registro.data()['idSetor'] !== setor) throw new Error('Igreja incompatível com o setor.');
           mapa[setor] = igreja;
         }
       }
-      tx.update(usuario.ref, { perfil, idSetor, idComum: local ? mapa[idSetor] : '', igrejasPorSetor: mapa, perfilAnteriorGestor: '', igrejasAnterioresGestor: {}, comumAnteriorGestor: '', setorAnteriorGestor: '', cidadeGabaritos: '', cidadesGabaritos: [] });
+      tx.update(usuario.ref, { perfil, igrejasPorSetor: mapa, perfilAnteriorGestor: '', igrejasAnterioresGestor: {}, comumAnteriorGestor: '', setorAnteriorGestor: '', cidadeGabaritos: '', cidadesGabaritos: [] });
     });
   }
 
@@ -169,6 +181,14 @@ export class GestaoGlobalService {
       )
         throw new Error('Sem autorizacao.');
       if (!usuario.exists()) throw new Error('Usuario inexistente.');
+      if (ativo) {
+        const dados = usuario.data();
+        const setor = dados['idSetor'];
+        const comum = dados['idComum'];
+        if (!setor || !comum) throw new Error('Informe setor e comum em Editar usuário antes de autorizar acesso global.');
+        const igreja = await tx.get(doc(this.db, 'igrejas', comum));
+        if (!igreja.exists() || igreja.data()['idSetor'] !== setor) throw new Error('Comum de origem inválida.');
+      }
       if (!ativo && config.data()['uidPrincipal'] === uid)
         throw new Error('Transfira a titularidade primeiro.');
       tx.set(this.membro(uid), { ativo });

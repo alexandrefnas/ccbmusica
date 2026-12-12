@@ -45,7 +45,7 @@ export class GestoresComponent {
   vinculos: string[] = [];
   igrejasPorSetor: Record<string, string> = {};
   get perfilLocal(): boolean { return ['instrutor', 'encarregado'].includes(this.selecionado?.perfil ?? ''); }
-  readonly igrejas$ = this.firestore.getIgrejas();
+  readonly igrejas$ = this.firestore.getIgrejas(true);
   igrejasDoSetor(igrejas: import('../../services/firestore.service').Igrejas[], setor: string) {
     return igrejas.filter(i => i.idSetor === setor).sort((a,b) => a.nomeCongregacao.localeCompare(b.nomeCongregacao, 'pt-BR'));
   }
@@ -152,6 +152,7 @@ export class GestoresComponent {
   async promoverGestor(): Promise<void> {
     const uid = this.selecionado?.uid;
     if (!uid || !this.escritaLiberada || this.ocupado || this.vinculosAlterados) return;
+    if (!this.selecionado?.idSetor || !this.selecionado?.idComum) { this.alert.aviso('Informe setor e comum em Editar usuário.'); return; }
     if (this.selecionado?.perfil === 'gestor') {
       if (!['regional','secretario','encarregado','instrutor'].includes(this.perfilAnterior)) {
         this.alert.aviso('Perfil anterior não registrado. Regularize o cadastro antes de remover a função.');
@@ -160,11 +161,11 @@ export class GestoresComponent {
       if (!this.restaurarGestor && ['instrutor','encarregado'].includes(this.perfilAnterior)) {
         const u = this.selecionado as Usuarios & { igrejasAnterioresGestor?: Record<string,string>; setorAnteriorGestor?: string; comumAnteriorGestor?: string };
         this.igrejasPorSetor = { ...u.igrejasAnterioresGestor };
-        if (u.setorAnteriorGestor && u.comumAnteriorGestor && !this.igrejasPorSetor[u.setorAnteriorGestor]) this.igrejasPorSetor[u.setorAnteriorGestor] = u.comumAnteriorGestor;
+        if (u.idSetor && u.idComum) this.igrejasPorSetor[u.idSetor] = u.idComum;
+        // A origem permanece a atual; comuns extras anteriores continuam opcionais.
         this.restaurarGestor = true;
-        return;
+        if (this.vinculos.some(id => id !== u.idSetor && !this.igrejasPorSetor[id])) return;
       }
-      if (this.restauracaoLocal && !this.vinculos.every(id => !!this.igrejasPorSetor[id])) return;
       const igrejas = { ...this.igrejasPorSetor };
       if (await this.alert.confirmar('Remover a função de gestor e restaurar o perfil anterior?')) {
         if (this.selecionado?.uid !== uid) return;
@@ -205,8 +206,8 @@ export class GestoresComponent {
     this.restaurarGestor = false;
     this.selecionado = u;
     this.igrejasPorSetor = { ...u.igrejasPorSetor };
-    if (u.idSetor && u.idComum && !this.igrejasPorSetor[u.idSetor]) this.igrejasPorSetor[u.idSetor] = u.idComum;
-    this.vinculos = [...new Set(u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : [])];
+    if (u.idSetor && u.idComum) this.igrejasPorSetor[u.idSetor] = u.idComum;
+    this.vinculos = [...new Set([...(u.idSetores ?? []), ...(u.idSetor ? [u.idSetor] : [])])];
     this.setoresVinculo = setores;
     this.gruposVinculo = this.agruparSetores(setores);
     this.buscaVinculo = '';
@@ -223,7 +224,7 @@ export class GestoresComponent {
     this.mensagem = '';
   }
   alternar(id: string, marcado: boolean): void {
-    if (this.ocupado || this.restaurarGestor || !id || this.cidadesMunicipais.some(c => this.idsDaCidade(c).includes(id))) return;
+    if (this.ocupado || this.restaurarGestor || !id || id === this.selecionado?.idSetor || this.cidadesMunicipais.some(c => this.idsDaCidade(c).includes(id))) return;
     this.vinculos = marcado
       ? [...new Set([...this.vinculos, id])]
       : this.vinculos.filter((s) => s !== id);
@@ -245,7 +246,7 @@ export class GestoresComponent {
   get vinculosAlterados(): boolean {
     const u = this.selecionado;
     if (!u) return false;
-    const anteriores = new Set(u.idSetores?.length ? u.idSetores : u.idSetor ? [u.idSetor] : []);
+    const anteriores = new Set([...(u.idSetores ?? []), ...(u.idSetor ? [u.idSetor] : []), ...(Array.isArray(u.cidadesGabaritos) ? u.cidadesGabaritos.flatMap(c => this.idsDaCidade(c)) : [])]);
     return this.municipioPendente || JSON.stringify(cidadesGabaritosDoUsuario(u)) !== JSON.stringify([...this.cidadesMunicipais].sort()) || anteriores.size !== this.vinculos.length || this.vinculos.some(id => !anteriores.has(id) || (this.perfilLocal && this.igrejasPorSetor[id] !== (u.igrejasPorSetor?.[id] || (id === u.idSetor ? u.idComum : undefined))));
   }
   async salvarVinculos(): Promise<void> {
