@@ -7,17 +7,20 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../services/auth.service';
 import { ContextoSetorService } from '../../services/contexto-setor.service';
 import { GestaoGlobalService } from '../../services/gestao-global.service';
+import { listaPeriodo } from '../../services/select.service';
 import type { Exames, Candidatos, Igrejas, GrupoExames } from '../../services/firestore.service';
 import { questoesRegistradas, type RegistroCorrecaoGabarito } from '../../component/leitor-gabarito/gabarito-oficial';
 
 interface Tentativa extends RegistroCorrecaoGabarito {
   id: string; idExame: string; idAluno: string; idSetor: string; idComum: string;
-  idGrupoExame: string; dataLancamento: string;
+  idGrupoExame: string; dataLancamento: string; categoriaExame: string;
 }
 interface QuestaoEstatistica { questao: number; correta: string; acertos: number; erros: number; brancos: number; multiplas: number; alternativas: Record<string, number>; }
-export function resumirQuestoes(provas: readonly RegistroCorrecaoGabarito[]): QuestaoEstatistica[] {
+export function resumirQuestoes(provas: readonly (RegistroCorrecaoGabarito & { categoriaExame: string })[]): QuestaoEstatistica[] {
   if (!provas.length) return [];
   const primeira = provas[0];
+  if (!listaPeriodo.some(p => p.value === primeira.categoriaExame) || provas.some(p => p.categoriaExame !== primeira.categoriaExame))
+    throw new Error('Categorias de exame diferentes ou não identificadas.');
   const linhas = primeira.respostasCorretas.map((correta,i) => ({questao:i+1, correta, acertos:0, erros:0, brancos:0, multiplas:0, alternativas:{A:0,B:0,C:0,D:0}} as QuestaoEstatistica));
   for (const prova of provas) {
     if (prova.idGabarito !== primeira.idGabarito || prova.respostasCorretas.join('') !== primeira.respostasCorretas.join('')) throw new Error('Respostas de gabaritos diferentes.');
@@ -41,11 +44,12 @@ export function resumirQuestoes(provas: readonly RegistroCorrecaoGabarito[]): Qu
     <div id="tela__container-tabela">
     <div class="painel" *ngIf="permitido; else semAcesso">
       <p class="muted">Setor ativo · consulte somente as provas com respostas registradas e notas válidas.</p>
-      <div class="abas"><button type="button" [class.ativa]="modo==='gabarito'" (click)="modo='gabarito'">Estatística por gabarito</button><button type="button" [class.ativa]="modo==='aluno'" (click)="modo='aluno'">Histórico por aluno</button></div>
+      <div class="abas"><button type="button" [class.ativa]="modo==='gabarito'" (click)="modo='gabarito'; alterarCategoria()">Estatística por gabarito</button><button type="button" [class.ativa]="modo==='aluno'" (click)="modo='aluno'">Histórico por aluno</button></div>
       <p *ngIf="carregando">Consultando respostas autorizadas...</p>
       <p role="alert" *ngIf="erro">{{erro}}</p>
       <ng-container *ngIf="!carregando && !erro">
         <div class="filtros">
+          <label>Categoria do exame<select [(ngModel)]="categoria" (ngModelChange)="alterarCategoria()"><option value="">{{modo==='gabarito'?'Selecione':'Todas'}}</option><option *ngFor="let p of periodos" [value]="p.value">{{p.label}}</option></select></label>
           <label>Gabarito<select [(ngModel)]="gabarito" (ngModelChange)="questao=0"><option value="">{{modo==='gabarito'?'Selecione':'Todos'}}</option><option *ngFor="let g of gabaritos" [value]="g.id">{{g.nome}} ({{g.id.slice(0,8)}})</option></select></label>
           <label>Grupo de avaliações<select [(ngModel)]="grupo"><option value="">Todos</option><option *ngFor="let g of grupos" [value]="g.id">{{g.nome}}</option></select></label>
           <label>Comum<select [(ngModel)]="comum"><option value="">Todas autorizadas</option><option *ngFor="let c of comuns" [value]="c.id">{{c.nome}}</option></select></label>
@@ -55,7 +59,10 @@ export function resumirQuestoes(provas: readonly RegistroCorrecaoGabarito[]): Qu
           <label *ngIf="modo==='gabarito'">Ordem<select [(ngModel)]="ordem"><option value="erros">Mais erradas</option><option value="naoAcertos">Mais não acertadas</option><option value="questao">Questão</option></select></label>
         </div>
         <small *ngIf="inicio && fim && inicio > fim" role="alert">Período inválido.</small>
-        <ng-container *ngIf="modo==='gabarito' && gabarito">
+        <p *ngIf="modo==='gabarito' && !categoria && registros.length">Selecione a categoria do exame para consultar as estatísticas por questão.</p>
+        <p *ngIf="modo==='gabarito' && categoria && !gabarito && registros.length">Nenhum gabarito selecionado para esta categoria.</p>
+        <small *ngIf="modo==='gabarito' && semCategoria">{{semCategoria}} tentativa(s) sem categoria identificada: disponíveis no histórico, não incluídas nas estatísticas.</small>
+        <ng-container *ngIf="modo==='gabarito' && categoria && gabarito">
           <ng-container *ngIf="estatistica as e">
             <div class="resumo"><div>Provas <b>{{e.provas}}</b></div><div>Acertos <b class="verde">{{e.acertos | number:'1.0-1'}}%</b></div><div>Erros <b class="vermelho">{{e.erros | number:'1.0-1'}}%</b></div><div>Não acertos <b class="vermelho">{{(e.provas ? 100-e.acertos : 0) | number:'1.0-1'}}%</b></div><div>Mais difícil <b>{{e.linhas[0] && e.provas ? 'Q'+e.pior : '—'}}</b></div></div>
             <div class="rolagem" *ngIf="e.provas; else vazio"><table><thead><tr><th>Questão</th><th>Correta</th><th>Acertos</th><th>Erros</th><th>Em branco</th><th>Múltiplas</th><th>Não acertos</th></tr></thead><tbody><tr *ngFor="let l of e.linhas" (click)="questao=l.questao"><td><button class="link" type="button" (click)="questao=l.questao">{{l.questao}}</button></td><td>{{l.correta}}</td><td class="verde">{{l.acertos}} ({{percentual(l.acertos,e.provas) | number:'1.0-1'}}%)</td><td class="vermelho">{{l.erros}} ({{percentual(l.erros,e.provas) | number:'1.0-1'}}%)</td><td>{{l.brancos}}</td><td>{{l.multiplas}}</td><td><div class="barra" [title]="percentual(e.provas-l.acertos,e.provas)+'%'" ><span [style.width.%]="percentual(l.acertos,e.provas)"></span></div>{{percentual(e.provas-l.acertos,e.provas) | number:'1.0-1'}}%</td></tr></tbody></table></div>
@@ -64,7 +71,7 @@ export function resumirQuestoes(provas: readonly RegistroCorrecaoGabarito[]): Qu
         </ng-container>
         <ng-container *ngIf="modo==='aluno' && aluno">
           <ng-container *ngIf="historico.length; else vazio">
-            <details *ngFor="let p of historico"><summary>{{p.nomeGabarito}} · {{p.dataLancamento | date:'dd/MM/yyyy':'UTC'}} · {{p.tentativa==='normal'?'Normal':'Recuperação'}} · Nota {{p.nota}}/{{p.notaMaxima}}</summary>
+            <details *ngFor="let p of historico"><summary>{{p.nomeGabarito}} · {{nomeCategoria(p.categoriaExame)}} · {{p.dataLancamento | date:'dd/MM/yyyy':'UTC'}} · {{p.tentativa==='normal'?'Normal':'Recuperação'}} · Nota {{p.nota}}/{{p.notaMaxima}}</summary>
               <div class="rolagem"><table><thead><tr><th>Questão</th><th>Correta</th><th>Resposta</th><th>Resultado</th></tr></thead><tbody><tr *ngFor="let q of questoes(p)"><td>{{q.questao}}</td><td>{{q.esperada}}</td><td>{{q.resposta || '—'}}</td><td [class.verde]="q.status==='acerto'" [class.vermelho]="q.status!=='acerto'">{{status(q.status)}}</td></tr></tbody></table></div>
             </details>
           </ng-container>
@@ -91,7 +98,8 @@ export class RelatorioGabaritosComponent {
   private db=inject(Firestore); private auth=inject(AuthService); private contexto=inject(ContextoSetorService); private gestao=inject(GestaoGlobalService); private destroy=inject(DestroyRef);
   private ciclo=0; permitido=false; carregando=false; erro=''; registros:Tentativa[]=[];
   private nomesAlunos:Record<string,string>={}; private nomesComuns:Record<string,string>={}; private nomesGrupos:Record<string,string>={};
-  modo:'gabarito'|'aluno'='gabarito'; gabarito=''; grupo=''; comum=''; inicio=''; fim=''; aluno=''; tentativa=''; ordem='erros'; questao=0;
+  modo:'gabarito'|'aluno'='gabarito'; categoria=''; gabarito=''; grupo=''; comum=''; inicio=''; fim=''; aluno=''; tentativa=''; ordem='erros'; questao=0;
+  readonly periodos=listaPeriodo;
   readonly alternativas=['A','B','C','D']; readonly questoes=questoesRegistradas;
   constructor(){
     this.destroy.onDestroy(()=>this.ciclo++);
@@ -109,13 +117,13 @@ export class RelatorioGabaritosComponent {
       const filtros=[where('idSetor','==',setor)]; if(comum)filtros.push(where('idComum','==',comum));
       const exames=await getDocsFromServer(query(collection(this.db,'exames'),...filtros));
       if(!atual())return;
-      const refs=new Map<string,{idExame:string;id:string}>();
+      const refs=new Map<string,{idExame:string;id:string;categoriaExame:string}>();
       for(const d of exames.docs){const e=d.data() as Exames;if(e.status==='cancelado'||e.tipoExame!=='001')continue;
-        for(const etapa of e.etapas??[]){for(const id of [etapa.idCorrecaoGabarito,etapa.idCorrecaoGabaritoRecuperacao])if(id)refs.set(d.id+'/'+id,{idExame:d.id,id});}}
+        for(const etapa of e.etapas??[]){for(const id of [etapa.idCorrecaoGabarito,etapa.idCorrecaoGabaritoRecuperacao])if(id)refs.set(d.id+'/'+id,{idExame:d.id,id,categoriaExame:e.categoriaExame});}}
       const lista=[...refs.values()]; const registros:Tentativa[]=[];
       for(let i=0;i<lista.length;i+=12){
         if(!atual())return;
-        const lote=await Promise.all(lista.slice(i,i+12).map(async r=>{const d=await getDocFromServer(doc(this.db,'exames',r.idExame,'correcoesGabarito',r.id));if(!d.exists())throw new Error('Resposta referenciada não encontrada.');const p={...d.data(),...r} as Tentativa;questoesRegistradas(p);return p;}));
+        const lote=await Promise.all(lista.slice(i,i+12).map(async r=>{const d=await getDocFromServer(doc(this.db,'exames',r.idExame,'correcoesGabarito',r.id));if(!d.exists())throw new Error('Resposta referenciada não encontrada.');const dados=d.data(); const categoria=dados['categoriaExame'] ?? r.categoriaExame; const p={...dados,id:r.id,idExame:r.idExame,categoriaExame:this.periodos.some(x=>x.value===categoria)?categoria:''} as Tentativa;questoesRegistradas(p);return p;}));
         registros.push(...lote);
       }
       if(!atual())return;
@@ -131,7 +139,7 @@ export class RelatorioGabaritosComponent {
       const respostasPorGabarito=new Map<string,string>();
       for(const p of registros){const assinatura=p.respostasCorretas.join('');const anterior=respostasPorGabarito.get(p.idGabarito);if(anterior!==undefined&&anterior!==assinatura)throw new Error('Respostas divergentes para o mesmo gabarito.');respostasPorGabarito.set(p.idGabarito,assinatura);}
       this.registros=registros;
-      if(!this.gabaritos.some(g=>g.id===this.gabarito))this.gabarito=this.modo==='gabarito'?(this.gabaritos[0]?.id??''):'';
+      this.alterarCategoria();
       if(!this.alunos.some(a=>a.id===this.aluno))this.aluno='';
       if(!this.grupos.some(g=>g.id===this.grupo))this.grupo='';
       if(!this.comuns.some(c=>c.id===this.comum))this.comum='';
@@ -139,13 +147,20 @@ export class RelatorioGabaritosComponent {
     finally{if(ciclo===this.ciclo)this.carregando=false;}
   }
   private opcoes(ids:string[],nomes:Record<string,string>){return [...new Set(ids.filter(Boolean))].map(id=>({id,nome:nomes[id]||id})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));}
-  get gabaritos(){return this.opcoes(this.registros.map(p=>p.idGabarito),Object.fromEntries(this.registros.map(p=>[p.idGabarito,p.nomeGabarito])));}
+  nomeCategoria(categoria:string){return this.periodos.find(p=>p.value===categoria)?.label??'Categoria não identificada';}
+  get semCategoria(){return this.registros.filter(p=>!p.categoriaExame).length;}
+  alterarCategoria(){
+    this.questao=0;
+    if(!this.gabaritos.some(g=>g.id===this.gabarito))this.gabarito='';
+    if(this.modo==='gabarito' && this.categoria && !this.gabarito)this.gabarito=this.gabaritos[0]?.id??'';
+  }
+  get gabaritos(){const provas=this.registros.filter(p=>!this.categoria||p.categoriaExame===this.categoria);return this.opcoes(provas.map(p=>p.idGabarito),Object.fromEntries(provas.map(p=>[p.idGabarito,p.nomeGabarito])));}
   get grupos(){return this.opcoes(this.registros.map(p=>p.idGrupoExame),this.nomesGrupos);}
   get comuns(){return this.opcoes(this.registros.map(p=>p.idComum),this.nomesComuns);}
   get alunos(){return this.opcoes(this.registros.map(p=>p.idAluno),this.nomesAlunos);}
-  get filtrados(){return this.registros.filter(p=>(!this.gabarito||p.idGabarito===this.gabarito)&&(!this.grupo||p.idGrupoExame===this.grupo)&&(!this.comum||p.idComum===this.comum)&&(!this.inicio||p.dataLancamento>=this.inicio)&&(!this.fim||p.dataLancamento<=this.fim)&&(!this.tentativa||p.tentativa===this.tentativa));}
+  get filtrados(){return this.registros.filter(p=>(!this.categoria||p.categoriaExame===this.categoria)&&(!this.gabarito||p.idGabarito===this.gabarito)&&(!this.grupo||p.idGrupoExame===this.grupo)&&(!this.comum||p.idComum===this.comum)&&(!this.inicio||p.dataLancamento>=this.inicio)&&(!this.fim||p.dataLancamento<=this.fim)&&(!this.tentativa||p.tentativa===this.tentativa));}
   get historico(){return this.aluno?this.filtrados.filter(p=>p.idAluno===this.aluno).sort((a,b)=>b.dataLancamento.localeCompare(a.dataLancamento)):[];}
-  get estatistica(){const provas=this.gabarito?this.filtrados:[];const linhas=resumirQuestoes(provas);const mais=[...linhas].sort((a,b)=>b.erros-a.erros||a.questao-b.questao);const nao=[...linhas].sort((a,b)=>a.acertos-b.acertos||a.questao-b.questao);const total=provas.length*linhas.length;return {provas:provas.length,acertos:this.percentual(linhas.reduce((t,l)=>t+l.acertos,0),total),erros:this.percentual(linhas.reduce((t,l)=>t+l.erros,0),total),pior:nao[0]?.questao,linhas:this.ordem==='erros'?mais:this.ordem==='naoAcertos'?nao:linhas};}
+  get estatistica(){const provas=this.gabarito&&this.periodos.some(p=>p.value===this.categoria)?this.filtrados:[];const linhas=resumirQuestoes(provas);const mais=[...linhas].sort((a,b)=>b.erros-a.erros||a.questao-b.questao);const nao=[...linhas].sort((a,b)=>a.acertos-b.acertos||a.questao-b.questao);const total=provas.length*linhas.length;return {provas:provas.length,acertos:this.percentual(linhas.reduce((t,l)=>t+l.acertos,0),total),erros:this.percentual(linhas.reduce((t,l)=>t+l.erros,0),total),pior:nao[0]?.questao,linhas:this.ordem==='erros'?mais:this.ordem==='naoAcertos'?nao:linhas};}
   detalhe(linhas:QuestaoEstatistica[]){return linhas.find(l=>l.questao===this.questao);}
   percentual(n:number,total:number){return total?100*n/total:0;}
   status(s:string){return ({acerto:'Correta',erro:'Errada','em-branco':'Em branco',multipla:'Múltipla'} as Record<string,string>)[s]??s;}

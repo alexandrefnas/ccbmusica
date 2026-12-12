@@ -1,6 +1,7 @@
 import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, OnInit, ViewChild } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   FormControl,
@@ -10,7 +11,9 @@ import {
   Validators,
 } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { combineLatest, tap } from 'rxjs';
+import { combineLatest, catchError, distinctUntilChanged, EMPTY, filter, fromEvent, map, merge, of, switchMap } from 'rxjs';
+import { ContextoSetorService } from '../../../services/contexto-setor.service';
+import { recuperarConsultaTemporaria } from '../../../services/firestore-retry';
 
 import { ModalComponent } from '../../../modal/modal/modal.component';
 import { ButtonComponent } from '../../../component/button/button.component';
@@ -95,6 +98,9 @@ type ExameTabela = Exames & {
   styleUrl: './exames.component.css',
 })
 export class ExamesComponent implements OnInit {
+  private readonly destroy = inject(DestroyRef);
+  private readonly contexto = inject(ContextoSetorService);
+  private consultaFalhou = false;
   constructor(
     private fb: FormBuilder,
     private firestoreService: FirestoreService,
@@ -489,21 +495,11 @@ export class ExamesComponent implements OnInit {
   // }
 
   ngOnInit(): void {
-    this.firestoreService.getInstrumento().subscribe((lista) => {
-      this.listaInstrumentos = lista;
-    });
-
-    this.auth.getUsuarioAtualObservable().subscribe((usuario) => {
-      if (!usuario) return;
-
-      this.liberaEditar = this.permissao('update');
-      this.liberaCriar = this.permissao('create');
-      this.liberaDeletar = this.permissao('delete');
-
-      // this.carregarAlunos();
-      // this.carregarGrupoExames();
-      this.carregarDados();
-    });
+    this.firestoreService.getInstrumento().pipe(
+      recuperarConsultaTemporaria(), takeUntilDestroyed(this.destroy),
+    ).subscribe({ next: lista => this.listaInstrumentos = lista,
+      error: erro => console.error('Consulta de instrumentos:', erro) });
+    this.carregarDados();
   }
 
   usuarioEhAdmin(): boolean {
@@ -981,20 +977,59 @@ export class ExamesComponent implements OnInit {
   //   });
   // }
 
-  carregarDados(): void {
-    combineLatest([
-      this.firestoreService.getExames(),
-      this.firestoreService.getCandidato(),
-      this.firestoreService.getIgrejas(),
-      this.firestoreService.getSemestres(),
-    ]).subscribe(([exames, alunos, igrejas, grupos]) => {
-      this.gruposExames = grupos;
-      // this.criteriosCadastrados = criterios;
+  private limparDadosConsulta(): void {
+    this.dados = [];
+    this.dadosTodos = [];
+    this.listaSelect = [];
+    this.listaAlunos = [];
+    this.gruposExames = [];
+    this.limparSelecaoExames();
+  }
 
-      if (!this.auth.temPermissao('exames', 'read')) {
-        this.dados = [];
-        this.dadosTodos = [];
-        this.listaSelect = [];
+  carregarDados(): void {
+    // O retorno ao primeiro plano recupera apenas consultas encerradas com erro.
+    // Listeners saudaveis continuam em tempo real, sem recarregar a pagina.
+    const retomar$ = merge(of(null),
+      fromEvent(window, 'online').pipe(filter(() => this.consultaFalhou)),
+      fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden && this.consultaFalhou)),
+    );
+    combineLatest([this.auth.getUsuarioAtualObservable(), this.contexto.setorAtivo$, retomar$]).pipe(
+      map(([, setor, retomar]) => {
+        const usuario = this.auth.usuario;
+        const autorizado = !!usuario && !!setor && this.contexto.podeEntrar(setor) && this.permissao('read');
+        this.liberaEditar = autorizado && this.permissao('update');
+        this.liberaCriar = autorizado && this.permissao('create');
+        this.liberaDeletar = autorizado && this.permissao('delete');
+        const escopo = JSON.stringify([usuario?.uid, setor, autorizado, this.auth.globalAutorizado,
+          this.contexto.restritoComum, this.contexto.idComum, this.auth.temPermissao('candidatos', 'read')]);
+        return { escopo, retomar, autorizado };
+      }),
+      distinctUntilChanged((a, b) => a.escopo === b.escopo && a.retomar === b.retomar),
+      switchMap(({ autorizado }) => {
+        this.consultaFalhou = false;
+        this.limparDadosConsulta();
+        if (!autorizado) return EMPTY;
+        return combineLatest([
+          this.firestoreService.getExames(),
+          this.firestoreService.getCandidato(),
+          this.firestoreService.getIgrejas(),
+          this.firestoreService.getSemestres(),
+        ]).pipe(
+          recuperarConsultaTemporaria(),
+          catchError(erro => {
+            this.consultaFalhou = true;
+            this.limparDadosConsulta();
+            console.error('Consulta de exames:', erro);
+            this.snackBar.open('Não foi possível consultar os exames. Confira a conexão e as permissões.', 'Fechar', { duration: 5000 });
+            return EMPTY;
+          }),
+        );
+      }),
+      takeUntilDestroyed(this.destroy),
+    ).subscribe(([exames, alunos, igrejas, grupos]) => {
+      this.gruposExames = grupos;
+      if (!this.permissao('read')) {
+        this.limparDadosConsulta();
         return;
       }
 

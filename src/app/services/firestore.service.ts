@@ -26,6 +26,7 @@ import {
 } from '@angular/fire/firestore';
 import { Observable, map, switchMap, of, combineLatest } from 'rxjs';
 import { ContextoSetorService } from './contexto-setor.service';
+import { listaPeriodo } from './select.service';
 
 export interface LogSistema {
   idSetor?: string;
@@ -608,6 +609,8 @@ export class FirestoreService {
     if (!iguais(exame, optica.original)) throw new Error('Exame alterado. Refaça a correção.');
     if (!atualizacao.etapas || r.ordem !== exame.etapaAtual || exame.tipoExame !== '001')
       throw new Error('Etapa da correção inválida.');
+    if (!listaPeriodo.some(p => p.value === exame.categoriaExame))
+      throw new Error('Categoria do exame inválida. Confira o período antes de corrigir.');
     const indice = exame.etapas.findIndex(e => e.ordem === r.ordem);
     const etapaAntes = exame.etapas[indice];
     const etapaDepois = atualizacao.etapas[indice];
@@ -627,7 +630,7 @@ export class FirestoreService {
       if (!snap.exists() || !iguais(snap.data() as Exames, exame) || this.setorObrigatorio() !== setor)
         throw new Error('Exame alterado em outra sessão. Refaça a correção.');
       tx.update(ref, { ...atualizacao });
-      tx.set(correcao, { ...r, indiceEtapa: indice, idAluno: exame.idAluno,
+      tx.set(correcao, { ...r, indiceEtapa: indice, idAluno: exame.idAluno, categoriaExame: exame.categoriaExame,
         idSetor: vinculo.idSetor, idComum: vinculo.idComum, idGrupoExame: exame.idGrupoExame ?? '',
         dataLancamento, criadoEm: serverTimestamp(), criadoPor: this.auth.currentUser?.uid ?? '' });
       this.registrarLog(tx, { colecao: 'exames', documentoId: id, acao: 'alteracao',
