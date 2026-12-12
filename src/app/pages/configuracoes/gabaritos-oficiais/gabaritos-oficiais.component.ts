@@ -5,6 +5,7 @@ import { AuthService } from '../../../services/auth.service';
 import { AbrangenciaGabaritosService, type AbrangenciasGabaritos, type EscopoGabarito } from '../../../services/abrangencia-gabaritos.service';
 import { AlertService } from '../../../services/alert.service';
 import { FormsModule } from '@angular/forms';
+import QRCode from 'qrcode';
 import { LeitorGabaritoComponent } from '../../../component/leitor-gabarito/leitor-gabarito.component';
 import type { Alternativa, RespostaLida } from '../../../component/leitor-gabarito/gabarito-omr';
 import { validarGabaritoOficial, conteudoQrGabarito } from '../../../component/leitor-gabarito/gabarito-oficial';
@@ -241,10 +242,12 @@ export class GabaritosOficiaisComponent implements OnInit {
     if (this.ocupado || !this.listaCarregada || !this.podeLer || g.consolidado === false) return;
     this.acoesId = null; this.fecharQr(); this.qrGabarito = g; this.gerandoQr = true; this.mensagem = '';
     try {
-      const { toDataURL } = await import('qrcode');
-      const imagem = await toDataURL(conteudoQrGabarito(g.id), { errorCorrectionLevel: 'M', margin: 4, scale: 12 });
+      const imagem = await QRCode.toDataURL(conteudoQrGabarito(g.id), { errorCorrectionLevel: 'M', margin: 4, scale: 12 });
       if (this.qrGabarito === g) this.qrImagem = imagem;
-    } catch { if (this.qrGabarito === g) this.mensagem = 'Não foi possível gerar o QR Code.'; }
+    } catch (erro) {
+      console.error('Erro ao gerar QR Code do gabarito:', erro);
+      if (this.qrGabarito === g) this.mensagem = 'Não foi possível gerar o QR Code.';
+    }
     finally { if (this.qrGabarito === g) this.gerandoQr = false; }
   }
   async baixarPdfQr(): Promise<void> {
