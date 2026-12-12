@@ -94,6 +94,7 @@ export class UsuariosComponent implements OnInit {
     'usuarios',
     'logs',
     'gabaritos',
+    'relatorioGabaritos',
   ];
 
   modulos: Modulo[] = [];
@@ -296,7 +297,13 @@ export class UsuariosComponent implements OnInit {
     const grupoGabaritos = acessosGroup.get('gabaritos');
     if (this.podeConcederGabaritos()) grupoGabaritos?.enable({ emitEvent: false });
     else grupoGabaritos?.disable({ emitEvent: false });
-    if (this.auth.globalAutorizado) return;
+    const relatorio = acessosGroup.get('relatorioGabaritos') as FormGroup;
+    if (this.auth.globalAutorizado) {
+      relatorio.get('read')?.enable({ emitEvent: false });
+      for (const tipo of ['create','update','delete']) relatorio.get(tipo)?.disable({ emitEvent: false });
+      return;
+    }
+    relatorio?.disable({ emitEvent: false });
     if (logado.perfil === 'gestor') {
       for (const modulo of this.todosModulos) {
         if (modulo !== 'gabaritos') acessosGroup.get(modulo)?.disable({ emitEvent: false });
@@ -308,7 +315,7 @@ export class UsuariosComponent implements OnInit {
     const acessosLogado = this.getAcessosLogado();
 
     this.todosModulos.forEach((modulo) => {
-      if (modulo === 'gabaritos') return;
+      if (modulo === 'gabaritos' || modulo === 'relatorioGabaritos') return;
       const grupo = acessosGroup.get(modulo) as FormGroup;
       if (!grupo) return;
 
@@ -386,6 +393,7 @@ export class UsuariosComponent implements OnInit {
         const acessosLimitados = { ...this.limitarAcessosPeloUsuarioLogado(config.acessos) };
 
         delete acessosLimitados.gabaritos;
+        delete acessosLimitados.relatorioGabaritos;
         this.dadosForms.patchValue({
           acessos: acessosLimitados,
         });
@@ -761,6 +769,10 @@ export class UsuariosComponent implements OnInit {
         if (!this.podeConcederGabaritos() || (!valor.read && (valor.create || valor.update || valor.delete))) {
           this.alertService.aviso('Confira as permissões de Gabaritos.'); return;
         }
+      } else if (modulo === 'relatorioGabaritos') {
+        if (!this.gestaoGlobal || valor.create || valor.update || valor.delete) {
+          this.alertService.aviso('A gestão global pode liberar somente a leitura do relatório.'); return;
+        }
       } else if (!this.gestaoGlobal) {
         this.alertService.aviso('Somente a gestão global pode alterar os demais módulos.'); return;
       }
@@ -846,6 +858,7 @@ export class UsuariosComponent implements OnInit {
       idComum: ['', Validators.required],
       acessos: this.fb.group({
         gabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
+        relatorioGabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         candidatos: this.fb.group({
           read: [false],
           create: [false],

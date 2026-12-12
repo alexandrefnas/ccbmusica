@@ -66,7 +66,7 @@
       <p class="omr-legend">Confira as respostas antes de prosseguir para o lançamento da nota.</p>
     </section>
     <h3>Conferir respostas</h3>
-    <div class="omr-grid" [style.--omr-linhas]="(respostas.length + respostas.length % 2) / 2">
+    <div class="omr-grid" [style.--omr-linhas]="(respostas.length - respostas.length % 4) / 4 + (respostas.length % 4 ? 1 : 0)">
       <div *ngFor="let r of respostas" [class.omr-multi]="r.status === 'multipla'" [class.omr-doubt]="r.status === 'duvidosa'" [attr.title]="r.status"><small>{{ r.questao }}</small><b>{{ r.resposta ?? (r.status === 'multipla' ? 'M' : r.status === 'duvidosa' ? '?' : '—') }}</b></div>
     </div>
     <p class="omr-legend">M = múltipla · ? = duvidosa · — = em branco</p>

@@ -26,7 +26,8 @@ export type Modulo =
   | 'setores'
   | 'usuarios'
   | 'logs'
-  | 'gabaritos';
+  | 'gabaritos'
+  | 'relatorioGabaritos';
 
 export const LISTA_TIPO_USUARIO = [
   { value: 'admin', label: 'Admin' },
@@ -56,6 +57,7 @@ export const TIPO_PERFIL: Record<Perfil, { acessos: Acessos }> = {
   admin: {
     acessos: {
       gabaritos: { read: false, create: false, update: false, delete: false },
+      relatorioGabaritos: { read: false, create: false, update: false, delete: false },
       candidatos: { read: true, create: true, update: true, delete: true },
       grupoExames: { read: true, create: true, update: true, delete: true },
       solicitacoes: { read: true, create: true, update: true, delete: true },
@@ -72,6 +74,7 @@ export const TIPO_PERFIL: Record<Perfil, { acessos: Acessos }> = {
   regional: {
     acessos: {
       gabaritos: { read: false, create: false, update: false, delete: false },
+      relatorioGabaritos: { read: false, create: false, update: false, delete: false },
       candidatos: { read: true, create: true, update: true, delete: false },
       grupoExames: { read: true, create: true, update: true, delete: false },
       solicitacoes: { read: true, create: true, update: true, delete: true },
@@ -88,6 +91,7 @@ export const TIPO_PERFIL: Record<Perfil, { acessos: Acessos }> = {
   secretario: {
     acessos: {
       gabaritos: { read: false, create: false, update: false, delete: false },
+      relatorioGabaritos: { read: false, create: false, update: false, delete: false },
       candidatos: { read: true, create: true, update: true, delete: false },
       grupoExames: { read: true, create: true, update: true, delete: false },
       solicitacoes: { read: true, create: true, update: true, delete: true },
@@ -104,6 +108,7 @@ export const TIPO_PERFIL: Record<Perfil, { acessos: Acessos }> = {
   encarregado: {
     acessos: {
       gabaritos: { read: false, create: false, update: false, delete: false },
+      relatorioGabaritos: { read: false, create: false, update: false, delete: false },
       candidatos: { read: true, create: true, update: true, delete: false },
       grupoExames: {
         read: false,
@@ -130,6 +135,7 @@ export const TIPO_PERFIL: Record<Perfil, { acessos: Acessos }> = {
   instrutor: {
     acessos: {
       gabaritos: { read: false, create: false, update: false, delete: false },
+      relatorioGabaritos: { read: false, create: false, update: false, delete: false },
       candidatos: { read: true, create: false, update: false, delete: false },
       grupoExames: {
         read: false,

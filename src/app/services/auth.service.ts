@@ -68,6 +68,7 @@ export interface Acessos {
   solicitacoes?: PermissoesCRUD;
   logs: PermissoesCRUD;
   gabaritos?: PermissoesCRUD;
+  relatorioGabaritos?: PermissoesCRUD;
 }
 
 export interface Usuarios {
@@ -214,6 +215,7 @@ export class AuthService {
     if (!usuario) return false;
 
     // Gabaritos exige CRUD explícito, inclusive para gestores.
+    if (tabela === 'relatorioGabaritos') return tipo === 'read' && usuario.acessos?.relatorioGabaritos?.read === true;
     if (tabela === 'gabaritos') return usuario.acessos?.gabaritos?.[tipo] === true && (tipo === 'read' || usuario.acessos?.gabaritos?.read === true);
     if (this.globalAutorizado) return true;
     if (tabela === 'setores' || tabela === 'igrejas') {
@@ -261,6 +263,8 @@ export class AuthService {
         const acessos = { ...dados.acessos };
         if (antes['acessos']?.gabaritos !== undefined) acessos.gabaritos = antes['acessos'].gabaritos;
         else delete acessos.gabaritos;
+        if (antes['acessos']?.relatorioGabaritos !== undefined) acessos.relatorioGabaritos = antes['acessos'].relatorioGabaritos;
+        else delete acessos.relatorioGabaritos;
         tx.update(ref, { perfil: dados.perfil, idSetor: dados.idSetor || '', idComum: dados.idComum || '', acessos });
         return;
       }

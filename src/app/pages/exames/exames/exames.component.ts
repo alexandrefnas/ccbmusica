@@ -47,7 +47,7 @@ import {
   RespostaLida,
   LeitorGabaritoComponent,
  } from '../../../component/leitor-gabarito/leitor-gabarito.component';
-import { corrigirGabaritoOficial, type GabaritoOficial, type ResultadoCorrecao } from '../../../component/leitor-gabarito/gabarito-oficial';
+import { corrigirGabaritoOficial, registrarCorrecaoGabarito, type RegistroCorrecaoGabarito, type GabaritoOficial, type ResultadoCorrecao } from '../../../component/leitor-gabarito/gabarito-oficial';
 import { GabaritosOficiaisService } from '../../../services/gabaritos-oficiais.service';
 
 // type ExameTabela = Exames & {
@@ -2208,6 +2208,7 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
+    let registroOptico: RegistroCorrecaoGabarito | undefined;
     // O fluxo manual permanece inalterado. Na leitura óptica, reconfirmar o gabarito e o alvo antes de gravar.
     if (optica) {
       try {
@@ -2218,6 +2219,7 @@ export class ExamesComponent implements OnInit {
             maximaAtual !== optica.notaMaxima || corrigirGabaritoOficial(g, optica.respostas, maximaAtual).nota !== nota) {
           throw new Error('Gabarito, exame ou configuração mudou. Refaça a correção.');
         }
+        registroOptico = registrarCorrecaoGabarito(g, corrigirGabaritoOficial(g, optica.respostas, maximaAtual), etapa.ordem, emRecuperacao ? 'recuperacao' : 'normal', maximaAtual);
       } catch (erro) {
         this.snackBar.open(erro instanceof Error ? erro.message : 'Não foi possível validar o gabarito.', 'Fechar', { duration: 4000 });
         return;
@@ -2497,7 +2499,7 @@ export class ExamesComponent implements OnInit {
         etapas: etapasAtualizadas,
         etapaAtual: novaEtapaAtual,
         status: novoStatus,
-      });
+      }, registroOptico ? { registro: registroOptico, original: exame } : undefined);
 
       if (!this.tabelaVisivel) {
         this.tabelaVisivel = true;

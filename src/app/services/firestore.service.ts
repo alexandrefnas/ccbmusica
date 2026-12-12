@@ -1,4 +1,5 @@
 import { GestaoGlobalService } from './gestao-global.service';
+import type { RegistroCorrecaoGabarito } from '../component/leitor-gabarito/gabarito-oficial';
 import { AuthService } from './auth.service';
 import { Injectable } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
@@ -112,6 +113,10 @@ export interface EtapaExame {
   observacaoLancamento: string;
 
   licoesAvaliadas?: LicaoAvaliada[];
+
+  // Referências, sem respostas no documento principal ou nos logs.
+  idCorrecaoGabarito?: string;
+  idCorrecaoGabaritoRecuperacao?: string;
 
   // Dados da recuperação
   notaRecuperacao?: number | null;
@@ -553,14 +558,81 @@ export class FirestoreService {
     return this.listarPorSetor<Exames>('exames');
   }
 
-  async updateExame(id: string, dados: Partial<Exames>) {
+  /** Mantém só referências de notas que continuam válidas. */
+  private referenciasCorrecoes(antes: Exames, dados: Partial<Exames>): Partial<Exames> {
+    const invalida = (dados.idAluno !== undefined && dados.idAluno !== antes.idAluno) ||
+      (dados.idGrupoExame !== undefined && dados.idGrupoExame !== antes.idGrupoExame) ||
+      (dados.idComum !== undefined && dados.idComum !== antes.idComum) ||
+      (dados.tipoExame !== undefined && dados.tipoExame !== antes.tipoExame) ||
+      (dados.categoriaExame !== undefined && dados.categoriaExame !== antes.categoriaExame) ||
+      dados.status === 'cancelado';
+    if (!dados.etapas && (!invalida || !antes.etapas?.some(e => e.idCorrecaoGabarito || e.idCorrecaoGabaritoRecuperacao))) return dados;
+    const etapas = (dados.etapas ?? antes.etapas ?? []).map(e => {
+      const a = antes.etapas?.find(x => x.ordem === e.ordem);
+      const etapa = { ...e };
+      delete etapa.idCorrecaoGabarito;
+      delete etapa.idCorrecaoGabaritoRecuperacao;
+      if (!invalida && a) {
+        if (a.idCorrecaoGabarito && e.nota != null && e.nota === a.nota &&
+            e.dataLancamento === a.dataLancamento) etapa.idCorrecaoGabarito = a.idCorrecaoGabarito;
+        if (a.idCorrecaoGabaritoRecuperacao && e.notaRecuperacao != null &&
+            e.notaRecuperacao === a.notaRecuperacao && e.dataRecuperacao === a.dataRecuperacao)
+          etapa.idCorrecaoGabaritoRecuperacao = a.idCorrecaoGabaritoRecuperacao;
+      }
+      return etapa;
+    });
+    return { ...dados, etapas };
+  }
+
+  async updateExame(id: string, dados: Partial<Exames>,
+    optica?: { registro: RegistroCorrecaoGabarito; original: Exames }) {
     const { exame, setor } = await this.validarExame(id);
     const vinculo = await this.vinculoDoAluno(dados.idAluno ?? exame.idAluno);
     if (vinculo.idSetor !== setor || this.setorObrigatorio() !== setor)
       throw new Error('Aluno fora do setor ativo.');
     if (dados.idSetor !== undefined && dados.idSetor !== setor)
       throw new Error('Transferencia de setor nao permitida.');
-    return this.atualizarComLog<Exames>('exames', id, { ...dados, ...vinculo });
+    const atualizacao = this.referenciasCorrecoes(exame, { ...dados, ...vinculo });
+    if (!optica) return this.atualizarComLog<Exames>('exames', id, atualizacao);
+
+    const r = optica.registro;
+    const ref = doc(this.firestore, 'exames', id);
+    const correcao = doc(collection(ref, 'correcoesGabarito'));
+    const campos: (keyof Exames)[] = ['idAluno','idSetor','idComum','idGrupoExame','tipoExame','categoriaExame','etapaAtual','status','etapas'];
+    // Mapas do Firestore não têm ordem de campos garantida; a ordem dos arrays importa.
+    const canonico = (valor: unknown) => JSON.stringify(valor, (_chave, item) =>
+      item !== null && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(chave => [chave, item[chave]]))
+        : item);
+    const iguais = (a: Exames, b: Exames) => campos.every(k => canonico(a[k]) === canonico(b[k]));
+    if (!iguais(exame, optica.original)) throw new Error('Exame alterado. Refaça a correção.');
+    if (!atualizacao.etapas || r.ordem !== exame.etapaAtual || exame.tipoExame !== '001')
+      throw new Error('Etapa da correção inválida.');
+    const indice = exame.etapas.findIndex(e => e.ordem === r.ordem);
+    const etapaAntes = exame.etapas[indice];
+    const etapaDepois = atualizacao.etapas[indice];
+    const recuperacao = r.tentativa === 'recuperacao';
+    if (!etapaAntes || etapaDepois?.ordem !== r.ordem ||
+        (recuperacao ? exame.status !== 'recuperacao' || etapaAntes.resultado !== 'recuperacao' || etapaAntes.notaRecuperacao != null || etapaDepois.notaRecuperacao !== r.nota :
+          etapaAntes.resultado !== 'pendente' || etapaAntes.nota != null || etapaDepois.nota !== r.nota))
+      throw new Error('Nota ou tentativa alterada. Refaça a correção.');
+    if (recuperacao) etapaDepois.idCorrecaoGabaritoRecuperacao = correcao.id;
+    else etapaDepois.idCorrecaoGabarito = correcao.id;
+    const dataLancamento = recuperacao ? etapaDepois.dataRecuperacao : etapaDepois.dataLancamento;
+    if (!dataLancamento) throw new Error('Data de lançamento inválida.');
+
+    // A nota, seu registro protegido e o log são confirmados juntos, ou nada é gravado.
+    await runTransaction(this.firestore, async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists() || !iguais(snap.data() as Exames, exame) || this.setorObrigatorio() !== setor)
+        throw new Error('Exame alterado em outra sessão. Refaça a correção.');
+      tx.update(ref, { ...atualizacao });
+      tx.set(correcao, { ...r, indiceEtapa: indice, idAluno: exame.idAluno,
+        idSetor: vinculo.idSetor, idComum: vinculo.idComum, idGrupoExame: exame.idGrupoExame ?? '',
+        dataLancamento, criadoEm: serverTimestamp(), criadoPor: this.auth.currentUser?.uid ?? '' });
+      this.registrarLog(tx, { colecao: 'exames', documentoId: id, acao: 'alteracao',
+        dadosAntes: snap.data(), dadosDepois: atualizacao });
+    });
   }
 
   async deleteExame(id: string) {

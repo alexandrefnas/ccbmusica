@@ -24,7 +24,7 @@ export class MenuComponent {
       icon: 'bi bi-person-vcard',
     },
     {
-      label: 'Grupo Avaliações',
+      label: 'Grupos de avaliações',
       rota: '/semestres',
       tabela: 'grupoExames',
       icon: 'bi bi-calendar3',
@@ -33,46 +33,46 @@ export class MenuComponent {
 
   manutencao = [
     {
-      label: 'Instrumentos',
-      rota: '/instrumento',
-      tabela: 'instrumentos',
-      icon: 'bi bi-music-note-beamed',
-    },
-    {
-      label: 'Critérios',
-      rota: '/criterios',
-      tabela: 'criterios',
-      icon: 'bi bi-list-check',
-    },
-    {
-      label: 'Igrejas',
-      rota: '/igrejas',
-      tabela: 'igrejas',
-      icon: 'bi bi-building',
-    },
-    {
       label: 'Setores',
       rota: '/setor',
       tabela: 'setores',
       icon: 'bi bi-diagram-3',
     },
     {
-      label: 'Usuários',
+      label: 'Comuns congregações',
+      rota: '/igrejas',
+      tabela: 'igrejas',
+      icon: 'bi bi-building',
+    },
+    {
+      label: 'Instrumentos',
+      rota: '/instrumento',
+      tabela: 'instrumentos',
+      icon: 'bi bi-music-note-beamed',
+    },
+    {
+      label: 'Critérios de avaliação',
+      rota: '/criterios',
+      tabela: 'criterios',
+      icon: 'bi bi-list-check',
+    },
+    {
+      label: 'Usuários e permissões',
       rota: '/usuarios',
       tabela: 'usuarios',
       icon: 'bi bi-people',
     },
     {
-      label: 'Logs',
+      label: 'Logs do sistema',
       rota: '/logs-sistema',
       tabela: 'logs',
-      icon: 'bi bi-key',
+      icon: 'bi bi-clock-history',
     },
   ];
 
   outros = [
     {
-      label: 'Alterar Senha',
+      label: 'Alterar senha',
       rota: '/as',
       tabela: '',
       icon: 'bi bi-key',
@@ -81,17 +81,18 @@ export class MenuComponent {
 
   relatorios = [
     {
-      label: 'Grupo Exames',
+      label: 'Resultados por grupo',
       rota: '/relatorio-grupo-exame',
       tabela: 'exames',
       icon: 'bi bi-clipboard-data',
     },
     {
-      label: 'Notas Exames',
+      label: 'Notas dos exames',
       rota: '/relatorio-notas-grupo-exame',
       tabela: 'exames',
       icon: 'bi bi-clipboard-data',
     },
+    { label: 'Desempenho por gabarito', rota: '/relatorio-gabaritos', tabela: 'relatorioGabaritos', icon: 'bi bi-bar-chart' },
   ];
 
   avaliacoes = [
@@ -115,13 +116,16 @@ export class MenuComponent {
       const ativo = !!setor && this.contexto.podeEntrar(setor);
       const selecionar = this.contexto.podeSelecionar;
       const filtrar = (itens: typeof this.cadastros) => itens.filter(p => this.auth.temPermissao(p.tabela as keyof Acessos, 'read'));
+      const cadastrosVisiveis = ativo ? filtrar(this.cadastros) : [];
+      const avaliacoesVisiveis = ativo ? filtrar(this.avaliacoes) : [];
+      const manutencaoVisivel = filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs', 'usuarios'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores')));
+      const gabaritosVisiveis = [...(usuario?.acessos?.gabaritos?.read === true ? [{ label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: 'gabaritos', icon: 'bi bi-clipboard-check' }] : [])];
       const grupos = [
-        { titulo: 'Cadastros', itens: ativo ? filtrar(this.cadastros) : [] },
-        { titulo: 'Avaliações', itens: ativo ? filtrar(this.avaliacoes) : [] },
-        { titulo: 'Relatórios', itens: ativo ? filtrar(this.relatorios) : [] },
-        { titulo: 'Configurações', itens: filtrar(this.manutencao.filter(p => ativo ? !['setores', 'instrumentos'].includes(p.tabela) || !selecionar : (acesso.global && ['setores', 'instrumentos', 'igrejas', 'logs', 'usuarios'].includes(p.tabela)) || (usuario?.perfil === 'gestor' && p.tabela === 'setores'))) },
-        { titulo: 'Gestão', itens: [...(usuario?.acessos?.gabaritos?.read === true ? [{ label: 'Gabaritos oficiais', rota: '/gabaritos-oficiais', tabela: 'gabaritos', icon: 'bi bi-clipboard-check' }] : [])] },
-        { titulo: 'Conta', itens: usuario ? this.outros : [] }
+        { titulo: 'Acompanhamento', itens: [...cadastrosVisiveis.filter(p => p.tabela === 'candidatos'), ...avaliacoesVisiveis] },
+        { titulo: 'Planejamento', itens: [...cadastrosVisiveis.filter(p => p.tabela === 'grupoExames'), ...manutencaoVisivel.filter(p => p.tabela === 'criterios'), ...gabaritosVisiveis] },
+        { titulo: 'Relatórios', itens: ativo ? filtrar(this.relatorios).filter(p => p.tabela !== 'relatorioGabaritos' || this.auth.temPermissao('exames','read')) : [] },
+        { titulo: 'Administração', itens: manutencaoVisivel.filter(p => p.tabela !== 'criterios') },
+        { titulo: 'Minha conta', itens: usuario ? this.outros : [] }
       ].filter(g => g.itens.length);
       const base = { ativo, selecionar, grupos, titulo: ativo ? 'Setor ativo' : acesso.global ? 'Gestão global' : 'Setores autorizados' };
       return ativo ? this.firestore.getSetor().pipe(map(setores => ({ ...base, titulo: setores.find(s => s.id === setor)?.nomeSetor || base.titulo }))) : of(base);

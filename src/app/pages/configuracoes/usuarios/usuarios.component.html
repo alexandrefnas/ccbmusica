@@ -261,7 +261,7 @@
             [formGroupName]="modulo"
           >
             <div class="modulo-nome">
-              {{ modulo | titlecase }}
+              {{ modulo === 'relatorioGabaritos' ? 'Desempenho por gabarito' : (modulo | titlecase) }}
             </div>
 
             <div class="permissoes">

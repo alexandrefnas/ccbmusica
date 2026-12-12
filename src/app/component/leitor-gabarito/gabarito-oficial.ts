@@ -15,7 +15,7 @@ export interface GabaritoOficial {
   idSetor?: string;
 }
 
-type StatusCorrecao = 'acerto' | 'erro' | 'em-branco' | 'multipla' | 'duvidosa';
+export type StatusCorrecao = 'acerto' | 'erro' | 'em-branco' | 'multipla' | 'duvidosa';
 
 export interface ResultadoCorrecao {
   acertos: number;
@@ -26,6 +26,46 @@ export interface ResultadoCorrecao {
   total: number;
   nota: number | null;
   questoes: { questao: number; esperada: Alternativa; resposta: Alternativa | null; status: StatusCorrecao }[];
+}
+
+/** Registro compacto de uma tentativa. A posição 0 corresponde à questão 1. */
+export interface RegistroCorrecaoGabarito {
+  idGabarito: string;
+  nomeGabarito: string;
+  respostasCorretas: Alternativa[];
+  respostasAluno: (Alternativa | 'em-branco' | 'multipla')[];
+  ordem: number;
+  tentativa: 'normal' | 'recuperacao';
+  nota: number;
+  notaMaxima: number;
+}
+
+/** Reutiliza a correção oficial: nenhum novo cálculo da nota ou leitura OMR. */
+export function registrarCorrecaoGabarito(
+  g: GabaritoOficial, r: ResultadoCorrecao, ordem: number,
+  tentativa: RegistroCorrecaoGabarito['tentativa'], notaMaxima: number,
+): RegistroCorrecaoGabarito {
+  if (r.nota === null || r.duvidosas !== 0 || r.total !== g.respostas.length ||
+      r.questoes.length !== r.total || !Number.isInteger(ordem) || ordem < 0 ||
+      !Number.isFinite(notaMaxima) || notaMaxima <= 0) throw new Error('Correção incompleta.');
+  const respostasAluno = r.questoes.map((q, i) => {
+    if (q.questao !== i + 1 || q.esperada !== g.respostas[i]) throw new Error('Questão incompatível.');
+    if (q.status === 'em-branco' || q.status === 'multipla') return q.status;
+    if ((q.status === 'acerto' || q.status === 'erro') && alternativaValida(q.resposta)) return q.resposta;
+    throw new Error('Resposta não confirmada.');
+  });
+  return { idGabarito: g.id, nomeGabarito: g.nome, respostasCorretas: [...g.respostas],
+    respostasAluno, ordem, tentativa, nota: r.nota, notaMaxima };
+}
+
+/** Resultado por questão, derivado das duas listas sem duplicar os dados. */
+export function questoesRegistradas(r: RegistroCorrecaoGabarito): ResultadoCorrecao['questoes'] {
+  return r.respostasCorretas.map((esperada, i) => {
+    const marcada = r.respostasAluno[i];
+    if (marcada === 'em-branco' || marcada === 'multipla') return { questao: i+1, esperada, resposta: null, status: marcada };
+    if (!alternativaValida(marcada)) throw new Error('Registro de respostas incompleto.');
+    return { questao: i+1, esperada, resposta: marcada, status: marcada === esperada ? 'acerto' : 'erro' };
+  });
 }
 
 const TOTAL = 40;

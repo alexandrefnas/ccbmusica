@@ -160,6 +160,12 @@ export const routes: Routes = [
         canActivate: [AuthGuard],
       },
       {
+        path: 'relatorio-gabaritos',
+        loadComponent: () => import('./pages/relatorios/relatorio-gabaritos.component').then(m => m.RelatorioGabaritosComponent),
+        canActivate: [PermissaoGuard, contextoSetorGuard],
+        data: { tabela: 'relatorioGabaritos', tipo: 'read' },
+      },
+      {
         path: 'gabaritos-oficiais',
         loadComponent: () => import('./pages/configuracoes/gabaritos-oficiais/gabaritos-oficiais.component').then(m => m.GabaritosOficiaisComponent),
         canActivate: [PermissaoGuard],
