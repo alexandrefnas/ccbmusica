@@ -4,7 +4,8 @@
   <p *ngIf="erro" role="alert">Não foi possível carregar os dados do painel.</p>
   <p *ngIf="!carregando && !permitido">Sem acesso aos indicadores.</p>
   <ng-container *ngIf="permitido && !carregando && !erro">
-    <button *ngIf="pendentes > 0 && liberaAcessoExames" class="pendentes" type="button" [disabled]="!liberaAcessoExames" (click)="abrirExames()"><span>Solicitações aguardando aceite</span><strong>{{pendentes}}</strong></button>
+    <p *ngIf="avisoAuxiliar" role="status">Dados auxiliares indisponíveis. Os resultados dos exames foram carregados, mas alguns nomes podem estar incompletos.</p>
+    <button *ngIf="pendentes > 0" class="pendentes" type="button" [disabled]="!liberaAcessoExames" (click)="abrirExames()"><span>Solicitações aguardando aceite</span><strong>{{pendentes}}</strong></button>
     <nav class="abas" aria-label="Visualização do painel">
       <button type="button" [class.ativa]="!verHistorico" [attr.aria-pressed]="!verHistorico" (click)="verHistorico=false; atualizarMacro()">Avaliações atuais</button>
       <button type="button" [class.ativa]="verHistorico" [attr.aria-pressed]="verHistorico" (click)="verHistorico=true; atualizarMacro()">Histórico</button>
@@ -36,14 +37,26 @@
     </ng-container>
     <ng-template #operacional>
     <ng-container *ngIf="(verHistorico ? historico : atual) as r">
-      <div class="indicadores"><div><span>Exames</span><strong>{{r.total}}</strong></div><div class="ap"><span>Aprovados</span><strong>{{r.aprovado}}</strong></div><div class="rp"><span>Reprovados</span><strong>{{r.reprovado}}</strong></div><div><span>Ausentes</span><strong>{{r.ausente}}</strong></div></div>
+      <div class="indicadores indicadores-operacionais">
+        <div><span>Exames</span><strong>{{r.total}}</strong></div>
+        <div class="ap"><span>Aprovados</span><strong>{{r.aprovado}}</strong></div>
+        <div class="rp"><span>Reprovados</span><strong>{{r.reprovado}}</strong></div>
+        <div><span>Ausentes</span><strong>{{r.ausente}}</strong></div>
+        <div class="pendente-exame"><span>Pendentes</span><strong>{{r.agendado+r.andamento}}</strong></div>
+        <div class="recuperacao-exame"><button type="button" class="abrir-recuperacao" [disabled]="!r.recuperacao" (click)="modalRecuperacao.showModal()" aria-label="Consultar avaliações em recuperação"><span>Recuperação</span><strong>{{r.recuperacao}}</strong></button></div>
+      </div>
+      <dialog #modalRecuperacao class="recuperacao-modal" aria-labelledby="titulo-recuperacao">
+        <div class="cabecalho"><h3 id="titulo-recuperacao">Alunos em recuperação ({{r.recuperacao}})</h3><button type="button" class="fechar-recuperacao" (click)="modalRecuperacao.close()">Fechar</button></div>
+        <div class="tabela"><table><thead><tr><th>Aluno</th><th>Categoria</th><th>Etapa</th><th>Recuperação</th></tr></thead>
+          <tbody><tr *ngFor="let item of recuperacoes"><td>{{item.aluno}}</td><td>{{item.categoria}}</td><td>{{item.etapa}}</td><td>{{item.data}}</td></tr></tbody></table></div>
+      </dialog>
       <div class="analise">
-        <section class="distribuicao"><h3>Distribuição dos resultados</h3><div class="donut-layout"><div class="donut" [style.background]="r.total ? 'conic-gradient(#24966c 0% '+percentual(r.aprovado,r.total)+'%, #df6464 '+percentual(r.aprovado,r.total)+'% '+percentual(r.aprovado+r.reprovado,r.total)+'%, #94a3b8 '+percentual(r.aprovado+r.reprovado,r.total)+'% '+percentual(r.aprovado+r.reprovado+r.ausente,r.total)+'%, #e6b65c '+percentual(r.aprovado+r.reprovado+r.ausente,r.total)+'% '+percentual(r.aprovado+r.reprovado+r.ausente+r.agendado+r.andamento+r.recuperacao,r.total)+'%, #e2e8f0 0)' : '#e2e8f0'"><div><strong>{{r.total}}</strong><small>Exames</small></div></div><div class="chaves"><span><i class="verde"></i>Aprovados <b>{{r.aprovado}}</b></span><span><i class="vermelho"></i>Reprovados <b>{{r.reprovado}}</b></span><span><i class="cinza"></i>Ausentes <b>{{r.ausente}}</b></span><span><i class="amarelo"></i>Pendentes <b>{{r.agendado+r.andamento+r.recuperacao}}</b></span><span *ngIf="r.cancelado+r.outros">Demais <b>{{r.cancelado+r.outros}}</b></span></div></div><div class="taxa">Taxa de aprovação <strong>{{r.aprovado+r.reprovado ? (percentual(r.aprovado,r.aprovado+r.reprovado) | number:'1.0-1') + '%' : '—'}}</strong></div></section>
+        <section class="distribuicao"><h3>Distribuição dos resultados</h3><div class="donut-layout"><div class="donut" [style.background]="fundoResultados(r)"><div><strong>{{r.total}}</strong><small>Exames</small></div></div><div class="chaves"><span><i class="verde"></i>Aprovados <b>{{r.aprovado}}</b></span><span><i class="vermelho"></i>Reprovados <b>{{r.reprovado}}</b></span><span><i class="cinza"></i>Ausentes <b>{{r.ausente}}</b></span><span><i class="azul"></i>Pendentes <b>{{r.agendado+r.andamento}}</b></span><span><i class="roxo-recuperacao"></i>Recuperação <b>{{r.recuperacao}}</b></span><span *ngIf="r.cancelado+r.outros">Demais <b>{{r.cancelado+r.outros}}</b></span></div></div><div class="taxa">Taxa de aprovação <strong>{{r.aprovado+r.reprovado ? (percentual(r.aprovado,r.aprovado+r.reprovado) | number:'1.0-1') + '%' : '—'}}</strong></div></section>
         <section><h3>Desempenho por categoria</h3><ng-container *ngTemplateOutlet="linhas; context: {$implicit: verHistorico ? tiposHistoricos : tipos}"></ng-container></section>
       </div>
     </ng-container>
     <div class="resultados grupos">
-      
+
       <section><h3>Resultados por grupo</h3><ng-container *ngTemplateOutlet="linhas; context: {$implicit: verHistorico ? gruposHistoricos : grupos}"></ng-container></section>
     </div>
     <section class="igrejas"><h3>Resultados por igreja</h3><ng-container *ngTemplateOutlet="linhas; context: {$implicit: verHistorico ? igrejasHistoricas : igrejasAtuais}"></ng-container></section>
@@ -54,7 +67,7 @@
   <p *ngIf="!lista.length">Nenhum exame neste período.</p>
   <div class="resultado" *ngFor="let r of lista">
     <div class="cabecalho"><strong>{{r.nome}}</strong><small>{{r.total}} exames</small></div>
-    <div class="barra"><i class="verde" [style.width.%]="percentual(r.aprovado,r.total)"></i><i class="vermelho" [style.width.%]="percentual(r.reprovado,r.total)"></i><i class="cinza" [style.width.%]="percentual(r.ausente,r.total)"></i><i class="amarelo" [style.width.%]="percentual(r.agendado+r.andamento+r.recuperacao,r.total)"></i></div>
-    <div class="legenda"><span class="ap">AP: <b>{{r.aprovado}}</b></span><span class="rp">RP: <b>{{r.reprovado}}</b></span><span>Aus.: <b>{{r.ausente}}</b></span><span>Pend.: <b>{{r.agendado+r.andamento+r.recuperacao}}</b></span><span *ngIf="r.cancelado+r.outros">Demais: {{r.cancelado+r.outros}}</span></div>
+    <div class="barra"><i class="verde" [style.width.%]="percentual(r.aprovado,r.total)"></i><i class="vermelho" [style.width.%]="percentual(r.reprovado,r.total)"></i><i class="cinza" [style.width.%]="percentual(r.ausente,r.total)"></i><i class="azul" [style.width.%]="percentual(r.agendado+r.andamento,r.total)"></i><i class="roxo-recuperacao" [style.width.%]="percentual(r.recuperacao,r.total)"></i></div>
+    <div class="legenda"><span class="ap">AP: <b>{{r.aprovado}}</b></span><span class="rp">RP: <b>{{r.reprovado}}</b></span><span>Aus.: <b>{{r.ausente}}</b></span><span>Pend.: <b>{{r.agendado+r.andamento}}</b></span><span>Rec.: <b>{{r.recuperacao}}</b></span><span *ngIf="r.cancelado+r.outros">Demais: {{r.cancelado+r.outros}}</span></div>
   </div>
 </ng-template>

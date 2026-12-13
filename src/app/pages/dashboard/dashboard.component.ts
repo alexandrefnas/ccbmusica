@@ -10,6 +10,7 @@ import { AuthService } from '../../services/auth.service';
 import { Candidatos, Exames, GrupoExames, Igrejas, Setor, FirestoreService } from '../../services/firestore.service';
 import { exameEstaAusente } from '../../services/exame-ausencia';
 import { listaPeriodo, listaPeriodoPratico } from '../../services/select.service';
+import { recuperarConsultaTemporaria } from '../../services/firestore-retry';
 
 type Linha = { nome: string; total: number; aprovado: number; reprovado: number; ausente: number; agendado: number; andamento: number; recuperacao: number; cancelado: number; outros: number };
 @Component({selector: 'app-dashboard', standalone: true, imports: [CommonModule], templateUrl: './dashboard.component.html', styleUrl: './dashboard.component.css'})
@@ -24,7 +25,9 @@ export class DashboardComponent implements OnInit {
   selecionarSetor(): void { void this.router.navigate(['/selecionar-setor']); }
   sairSetor(): void { this.contexto.sair(); }
   private consultar<T>(colecao: string, ids: string[]) {
-    if (!ids.length || (colecao === 'exames' && !this.auth.temPermissao('exames', 'read')) ||
+    // Indicadores: as regras de exames permitem leitura com CRUD de Alunos ou Exames.
+    // Isso nao libera o modulo Exames nem suas operacoes.
+    if (!ids.length || (colecao === 'exames' && !this.auth.temPermissao('exames', 'read') && !this.auth.temPermissao('candidatos', 'read')) ||
         (colecao === 'candidatos' && !this.auth.temPermissao('candidatos', 'read'))) return of([] as T[]);
     return combineLatest(ids.map(id => {
       const ref = collection(this.db, colecao);
@@ -32,9 +35,19 @@ export class DashboardComponent implements OnInit {
       const comum = this.contexto.igrejaDoSetor(id);
       if (local && !comum) return of([] as T[]);
       const q = local ? query(ref, where('idSetor', '==', id), where('idComum', '==', comum)) : query(ref, where('idSetor', '==', id));
-      return collectionData(q, { idField: 'id' }) as unknown as import('rxjs').Observable<T[]>;
+      return (collectionData(q, { idField: 'id' }) as unknown as import('rxjs').Observable<T[]>).pipe(recuperarConsultaTemporaria());
     })).pipe(map(listas => listas.flat()));
   }
+  private consultarAuxiliar<T>(colecao: string, ids: string[]) {
+    return this.consultar<T>(colecao, ids).pipe(catchError(erro => {
+      // Os totais cadastrais da visao global dependem destas consultas.
+      if (this.visaoGlobal) throw erro;
+      console.error('Dashboard: consulta auxiliar indisponivel', colecao, erro);
+      this.avisoAuxiliar = true;
+      return of([] as T[]);
+    }));
+  }
+  avisoAuxiliar = false;
   visaoGlobal = false;
   porCidade = false;
   private setoresPainel: Setor[] = [];
@@ -93,6 +106,7 @@ export class DashboardComponent implements OnInit {
   ngOnInit(): void {
     combineLatest([this.auth.getUsuarioAtualObservable(), this.gestao.acesso$, this.contexto.setorAtivo$, this.firestore.getSetor()]).pipe(switchMap(([usuario, acesso, setor, setores]) => {
       this.erro = false;
+      this.avisoAuxiliar = false;
       this.setorAtivo = setor;
       this.visaoGlobal = acesso.global && !setor;
       this.setoresPainel = setores.filter(s => !!s.id && this.contexto.podeEntrar(s.id) && (!setor || s.id === setor));
@@ -105,8 +119,8 @@ export class DashboardComponent implements OnInit {
       if (!setor && !this.podeSelecionar) return of(null);
       return combineLatest([
         this.consultar<Exames>('exames', ids),
-        this.consultar<Candidatos>('candidatos', ids),
-        this.consultar<Igrejas>('igrejas', ids),
+        this.consultarAuxiliar<Candidatos>('candidatos', ids),
+        this.consultarAuxiliar<Igrejas>('igrejas', ids),
         this.consultar<GrupoExames>('grupoExames', ids)
       ]).pipe(catchError(() => { this.erro = true; return of(null); }));
     }), takeUntilDestroyed(this.destroyRef)).subscribe({next: dados => {
@@ -120,8 +134,9 @@ export class DashboardComponent implements OnInit {
       const [exames, alunos, igrejas, grupos] = dados;
       this.alunos = alunos;
       this.igrejas = igrejas;
-      const ids = new Set(this.alunos.map(a => a.id));
-      const permitidos = this.auth.temPermissao('candidatos', 'read') ? exames.filter(e => ids.has(e.idAluno)) : exames;
+      // O exame ja foi consultado no setor/comum autorizado. O cadastro
+      // do aluno serve para identificacao, nao para decidir se a nota existe.
+      const permitidos = exames;
       this.mapaGrupos = new Map(grupos.filter(g => !!g.id).map(g => [g.id!, g]));
       const atuais = permitidos.filter(e => e.status !== 'solicitado' && !!e.idGrupoExame && this.mapaGrupos.has(e.idGrupoExame) && this.mapaGrupos.get(e.idGrupoExame)?.concluido !== true);
       this.pendentes = permitidos.filter(e => e.status === 'solicitado').length;
@@ -151,10 +166,44 @@ export class DashboardComponent implements OnInit {
     this.examesHistoricos = lista;
     this.atualizarMacro();
   }
+  get recuperacoes() {
+    const exames = this.verHistorico ? this.examesHistoricos : this.examesAtuais;
+    const nomes = new Map(this.alunos.map(a => [a.id, a.nomeAluno]));
+    return exames.filter(e => this.statusEfetivo(e) === 'recuperacao').map(e => {
+      const grupo = this.mapaGrupos.get(e.idGrupoExame || '');
+      const periodo = grupo?.periodos?.find(p => p.categoriaExame === e.tipoExame);
+      const categoria = periodo?.etapas?.find((p: any) => p.tipo === e.categoriaExame);
+      const avaliacao = categoria?.avaliacao?.find((a: any) => Number(a.ordem) === Number(e.etapaAtual));
+      const data = typeof avaliacao?.dataRecuperacao === 'string' ? avaliacao.dataRecuperacao.match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+      return {
+        aluno: nomes.get(e.idAluno) || 'Aluno não identificado',
+        categoria: (e.tipoExame === '001' ? listaPeriodo : listaPeriodoPratico).find(p => p.value === e.categoriaExame)?.label || e.categoriaExame,
+        etapa: avaliacao?.nome || `Etapa ${e.etapaAtual}`,
+        data: data ? `${data[3]}/${data[2]}/${data[1]}` : 'A definir',
+      };
+    }).sort((a, b) => a.aluno.localeCompare(b.aluno, 'pt-BR'));
+  }
+  private statusEfetivo(e: Exames): string {
+    return exameEstaAusente(e, this.mapaGrupos.get(e.idGrupoExame || '')) ? 'ausente' : e.status;
+  }
+  fundoResultados(r: Linha): string {
+    if (!r.total) return '#e2e8f0';
+    const partes: [string, number][] = [
+      ['#24966c', r.aprovado], ['#df6464', r.reprovado], ['#94a3b8', r.ausente],
+      ['#60a5fa', r.agendado + r.andamento], ['#a78bfa', r.recuperacao], ['#e2e8f0', r.cancelado + r.outros],
+    ];
+    let acumulado = 0;
+    const fatias = partes.filter(([, n]) => n > 0).map(([cor, n]) => {
+      const inicio = this.percentual(acumulado, r.total);
+      acumulado += n;
+      return `${cor} ${inicio}% ${this.percentual(acumulado, r.total)}%`;
+    });
+    return fatias.length === 1 ? partes.find(([, n]) => n > 0)![0] : `conic-gradient(${fatias.join(', ')})`;
+  }
   private resumo(nome: string, exames: Exames[]): Linha {
     const r: Linha = {nome, total: exames.length, aprovado: 0, reprovado: 0, ausente: 0, agendado: 0, andamento: 0, recuperacao: 0, cancelado: 0, outros: 0};
     for (const e of exames) {
-      const status = exameEstaAusente(e, this.mapaGrupos.get(e.idGrupoExame || '')) ? 'ausente' : e.status;
+      const status = this.statusEfetivo(e);
       switch (status) {
         case 'aprovado': case 'reprovado': case 'ausente': case 'agendado': case 'recuperacao': case 'cancelado': r[status]++; break;
         case 'emAndamento': r.andamento++; break;
@@ -170,6 +219,6 @@ export class DashboardComponent implements OnInit {
   }
   private porGrupo(exames: Exames[]): Linha[] { return this.agrupar(exames, e => e.idGrupoExame || '', id => { const g = this.mapaGrupos.get(id); return `${g?.grupoExame || ''} ${g?.descricao || ''}`.trim(); }); }
   private porTipo(exames: Exames[]): Linha[] { return this.agrupar(exames, e => `${e.tipoExame}|${e.categoriaExame}`, id => { const [tipo, categoria] = id.split('|'); const msa = tipo === '001'; return `${msa ? 'MSA' : tipo === '002' ? 'Instrumento' : tipo} · ${(msa ? listaPeriodo : listaPeriodoPratico).find(p => p.value === categoria)?.label || categoria}`; }); }
-  private porIgreja(exames: Exames[]): Linha[] { const alunos = new Map(this.alunos.map(a => [a.id, a.idComum])); const igrejas = new Map(this.igrejas.map(i => [i.id, i.nomeCongregacao])); return this.agrupar(exames, e => alunos.get(e.idAluno) || '', id => igrejas.get(id) || 'Igreja não identificada'); }
+  private porIgreja(exames: Exames[]): Linha[] { const alunos = new Map(this.alunos.map(a => [a.id, a.idComum])); const igrejas = new Map(this.igrejas.map(i => [i.id, i.nomeCongregacao])); return this.agrupar(exames, e => e.idComum || alunos.get(e.idAluno) || '', id => igrejas.get(id) || 'Igreja não identificada'); }
   percentual(n: number, total: number): number { return total ? n / total * 100 : 0; }
 }
