@@ -1,3 +1,4 @@
+import { projetarExameCalculado } from '../../../services/exame-resultado';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -141,7 +142,25 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
       this.firestoreService.getExames(),
       this.firestoreService.getCandidato(),
       this.firestoreService.getIgrejas(),
-    ]).subscribe(([exames, alunos, igrejas]) => {
+      this.firestoreService.getSemestres(),
+    ]).subscribe(([exames, alunos, igrejas, grupos]) => {
+      this.grupoSelecionado = grupos.find(
+        g => g.id === this.idGrupoSelecionado &&
+          (
+            this.auth.globalAutorizado ||
+            this.auth.temAcessoAoRegistro({
+              idSetor: g.idSetor,
+              idComum: g.idComum,
+            })
+          ),
+      ) || null;
+
+      if (!this.grupoSelecionado) {
+        this.dados = [];
+        this.dadosTodos = [];
+        return;
+      }
+
       const alunosPermitidos =
         this.auth.globalAutorizado
           ? alunos
@@ -149,11 +168,17 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
 
       const idsAlunosPermitidos = alunosPermitidos.map((a) => a.id);
 
-      const examesGrupo = exames.filter(
-        (e) =>
-          e.idGrupoExame === this.idGrupoSelecionado &&
-          idsAlunosPermitidos.includes(e.idAluno),
-      );
+      const examesGrupo = exames
+        .filter(
+          e =>
+            e.idGrupoExame === this.idGrupoSelecionado &&
+            idsAlunosPermitidos.includes(e.idAluno),
+        )
+        .map(e => projetarExameCalculado(
+          e,
+          this.grupoSelecionado,
+        ))
+        .filter((e): e is Exames => e !== null);
 
       this.montarColunas(examesGrupo);
       // this.dados = this.montarLinhas(examesGrupo, alunosPermitidos, igrejas);

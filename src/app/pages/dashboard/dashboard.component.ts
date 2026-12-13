@@ -1,3 +1,4 @@
+import { projetarExameCalculado, obterConfiguracoesExame } from '../../services/exame-resultado';
 import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -171,20 +172,29 @@ export class DashboardComponent implements OnInit {
     const nomes = new Map(this.alunos.map(a => [a.id, a.nomeAluno]));
     return exames.filter(e => this.statusEfetivo(e) === 'recuperacao').map(e => {
       const grupo = this.mapaGrupos.get(e.idGrupoExame || '');
-      const periodo = grupo?.periodos?.find(p => p.categoriaExame === e.tipoExame);
-      const categoria = periodo?.etapas?.find((p: any) => p.tipo === e.categoriaExame);
-      const avaliacao = categoria?.avaliacao?.find((a: any) => Number(a.ordem) === Number(e.etapaAtual));
+      const calculado = projetarExameCalculado(e, grupo);
+
+      const avaliacao = obterConfiguracoesExame(e, grupo)
+        .find(a => a.ordem === calculado?.etapaAtual);
       const data = typeof avaliacao?.dataRecuperacao === 'string' ? avaliacao.dataRecuperacao.match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
       return {
         aluno: nomes.get(e.idAluno) || 'Aluno não identificado',
         categoria: (e.tipoExame === '001' ? listaPeriodo : listaPeriodoPratico).find(p => p.value === e.categoriaExame)?.label || e.categoriaExame,
-        etapa: avaliacao?.nome || `Etapa ${e.etapaAtual}`,
+        etapa: avaliacao?.nome || `Etapa ${calculado?.etapaAtual ?? 0}`,
         data: data ? `${data[3]}/${data[2]}/${data[1]}` : 'A definir',
       };
     }).sort((a, b) => a.aluno.localeCompare(b.aluno, 'pt-BR'));
   }
   private statusEfetivo(e: Exames): string {
-    return exameEstaAusente(e, this.mapaGrupos.get(e.idGrupoExame || '')) ? 'ausente' : e.status;
+    const grupo = this.mapaGrupos.get(e.idGrupoExame || '');
+
+    const calculado = projetarExameCalculado(e, grupo);
+
+    if (!calculado) return 'indeterminado';
+
+    return exameEstaAusente(calculado, grupo)
+      ? 'ausente'
+      : calculado.status;
   }
   fundoResultados(r: Linha): string {
     if (!r.total) return '#e2e8f0';

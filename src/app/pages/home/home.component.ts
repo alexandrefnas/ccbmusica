@@ -1,3 +1,4 @@
+import { projetarExameCalculado } from '../../services/exame-resultado';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { combineLatest } from 'rxjs';
@@ -72,7 +73,8 @@ abrirExames(): void {
       this.firestoreService.getExames(),
       this.firestoreService.getCandidato(),
       this.firestoreService.getIgrejas(),
-    ]).subscribe(([exames, alunos, igrejas]) => {
+      this.firestoreService.getSemestres(),
+    ]).subscribe(([exames, alunos, igrejas, grupos]) => {
       // if (!this.auth.temPermissao('exames', 'read')) {
       //   this.dados = [];
       //   return;
@@ -96,9 +98,19 @@ abrirExames(): void {
 
       const idsAlunosPermitidos = alunosPermitidos.map((a) => a.id);
 
-      const examesPermitidos = exames.filter((exame) =>
-        idsAlunosPermitidos.includes(exame.idAluno),
+      const gruposPorId = new Map(
+        grupos.map(g => [g.id, g]),
       );
+
+      const examesPermitidos = exames
+        .filter(exame =>
+          idsAlunosPermitidos.includes(exame.idAluno),
+        )
+        .map(exame => projetarExameCalculado(
+          exame,
+          gruposPorId.get(exame.idGrupoExame),
+        ))
+        .filter((exame): exame is Exames => exame !== null);
 
       this.resumoMSA = this.montarResumoPorIgreja(
         examesPermitidos.filter((e) => e.tipoExame === '001'),

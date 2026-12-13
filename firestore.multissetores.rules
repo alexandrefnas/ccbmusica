@@ -1,4 +1,3 @@
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -7,26 +6,46 @@ service cloud.firestore {
     function u() { return get(userPath(request.auth.uid)).data; }
     function member(uid) { return /databases/$(database)/documents/gestoresGlobais/$(uid); }
     function config() { return /databases/$(database)/documents/configuracoes/gestaoGlobal; }
-    function global() { return operational() && exists(member(request.auth.uid)) && get(member(request.auth.uid)).data.ativo == true; }
+    function globalAtivo() { return exists(member(request.auth.uid)) && get(member(request.auth.uid)).data.ativo == true; }
+    function global() { return operational() && globalAtivo(); }
     function principal() { return global() && get(config()).data.uidPrincipal == request.auth.uid; }
     function operational() { return signed() && exists(userPath(request.auth.uid)) && u().get('desativado',false) == false; }
     function manager() { return operational() && u().perfil == 'gestor'; }
     function local() { return u().perfil in ['encarregado','instrutor']; }
 
-    function sector(s) { return signed() && exists(userPath(request.auth.uid)) && sectorSigned(s); }
-    function sectorSigned(s) {
-      let dados = u();
-      let perfil = dados.perfil;
-      let ids = dados.get('idSetores', []);
-      return s is string && s != '' && (global() || (operational() && (
-      (perfil in ['gestor','regional','secretario'] && (ids.size() > 0 ? s in ids : s == dados.get('idSetor',''))) ||
-      (perfil in ['encarregado','instrutor'] && igrejaDoSetor(s, igrejaAutorizada(dados,s)))
-      )));
+    // Responsabilidade municipal explicita (lista nova), sem deduzir pelo cargo ou
+    // pela lista de setores. O documento do setor determina a cidade real.
+    function setorPath(s) { return /databases/$(database)/documents/setores/$(s); }
+    function cidadeIntegral(d, setorDados) {
+      return d.perfil == 'gestor' && d.get('cidadesGabaritos',[]) is list
+        && setorDados.nomeCidade is string && setorDados.estado is string
+        && (setorDados.nomeCidade + ' - ' + setorDados.estado) in d.get('cidadesGabaritos',[]);
     }
+    function setorMunicipal(d,s) {
+      return d.perfil == 'gestor' && d.get('cidadesGabaritos',[]).size() > 0
+        && exists(setorPath(s)) && cidadeIntegral(d,get(setorPath(s)).data);
+    }
+    // Chamadores de setorDados/comumDados ja verificaram operational().
+    function setorDados(d,s) {
+      let perfil = d.perfil;
+      let ids = d.get('idSetores',[]);
+      return (perfil in ['gestor','regional','secretario'] && (ids.size() > 0 ? s in ids : s == d.get('idSetor',''))) ||
+        setorMunicipal(d,s) ||
+        (perfil in ['encarregado','instrutor'] && igrejaDoSetor(s,igrejaAutorizada(d,s)));
+    }
+    function setorValido(s) { return s is string && s != ''; }
+    function sector(s) { return setorValido(s) && operational() && (globalAtivo() || setorDados(u(),s)); }
     function scope(d) { return sector(d.idSetor); }
     function igrejaAutorizada(d,s) { return d.get('igrejasPorSetor',{}).get(s, s == d.get('idSetor','') ? d.get('idComum','') : ''); }
-    function common(d) { return scope(d) && (global() || !local() || (igrejaAutorizada(u(),d.idSetor) != '' && d.idComum == igrejaAutorizada(u(),d.idSetor))); }
-    function perm(t,a) { return global() || (operational() && (manager() || u().get('acessos',{}).get(t,{}).get(a,false) == true)); }
+    function comumDados(d,usuario,g) {
+      let s = d.idSetor;
+      return setorValido(s) && (g || (setorDados(usuario,s) &&
+        (!(usuario.perfil in ['encarregado','instrutor']) ||
+          (igrejaAutorizada(usuario,s) != '' && d.idComum == igrejaAutorizada(usuario,s)))));
+    }
+    function common(d) { return operational() && comumDados(d,u(),globalAtivo()); }
+    function permDados(d,g,t,a) { return g || d.get('acessos',{}).get(t,{}).get(a,false) == true; }
+    function perm(t,a) { return operational() && permDados(u(),globalAtivo(),t,a); }
     function stable() { return request.resource.data.idSetor == resource.data.idSetor; }
     function student(d) { return get(/databases/$(database)/documents/candidatos/$(d.idAluno)).data; }
     function exam(d) { let a = student(d); return common(d) && a.idSetor == d.idSetor && a.idComum == d.idComum; }
@@ -62,7 +81,7 @@ service cloud.firestore {
       let antes = u().get('idSetores', []);
       let depois = getAfter(userPath(uid)).data;
       let p = /databases/$(database)/documents/setores/$(id);
-      return manager() && uid == request.auth.uid && !protectedUser(uid)
+      return manager() && permDados(u(),false,'setores','create') && uid == request.auth.uid && !protectedUser(uid)
         && antes.size() > 0 && !(id in antes)
         && depois.diff(u()).affectedKeys().hasOnly(['idSetores'])
         && depois.idSetores == antes.concat([id])
@@ -76,13 +95,21 @@ service cloud.firestore {
     function igrejaDoSetor(setor, igreja) {
       return setor is string && igreja is string && igreja != '' && get(/databases/$(database)/documents/igrejas/$(igreja)).data.idSetor == setor;
     }
+    function origemValida(d) {
+      let s = d.get('idSetor','');
+      return s is string && s != '' && exists(setorPath(s)) && igrejaDoSetor(s,d.get('idComum',''));
+    }
+    function origemIgual(a,b) {
+      return a.get('idSetor','') == b.get('idSetor','') && a.get('idComum','') == b.get('idComum','');
+    }
     function validLinks(d) {
       let ids = d.get('idSetores', []);
       let principal = d.get('idSetor','');
+      let mapa = d.get('igrejasPorSetor',{});
       return ids is list && ids.toSet().size() == ids.size() && !ids.hasAny(['',null]) && (
-      d.perfil == 'gestor' ? (ids.size() > 0 && (principal == '' || principal in ids) && d.get('idComum','') == '') :
+      d.perfil == 'gestor' ? (ids.size() > 0 && (principal == '' || principal in ids)) :
       d.perfil in ['regional','secretario'] ? (ids.size() == 0 || principal in ids) :
-      d.perfil in ['encarregado','instrutor'] ? (ids.size() == 0 ? d.get('igrejasPorSetor',{}).size() == 0 : (principal in ids && d.get('igrejasPorSetor',{}) is map && d.get('igrejasPorSetor',{}).keys().toSet() == ids.toSet() && igrejaDoSetor(principal,d.get('idComum','')) && d.get('igrejasPorSetor',{}).get(principal,'') == d.get('idComum','') && d.get('idComum','') != '')) : ids.size() == 0);
+      d.perfil in ['encarregado','instrutor'] ? (ids.size() == 0 ? mapa.size() == 0 : (principal in ids && mapa is map && ids.toSet().hasAll(mapa.keys()) && igrejaDoSetor(principal,d.get('idComum','')) && mapa.get(principal,'') == d.get('idComum',''))) : ids.size() == 0);
     }
 
     function activeUserAfter(uid) {
@@ -92,7 +119,7 @@ service cloud.firestore {
     match /gestoresGlobais/{uid} {
       allow get: if signed() && (request.auth.uid == uid || global());
       allow list: if global();
-      allow create, update: if principal() && request.resource.data.keys().hasOnly(['ativo']) && request.resource.data.ativo is bool && exists(userPath(uid)) && (!request.resource.data.ativo || activeUserAfter(uid)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.ativo == true);
+      allow create, update: if principal() && request.resource.data.keys().hasOnly(['ativo']) && request.resource.data.ativo is bool && exists(userPath(uid)) && (!request.resource.data.ativo || (activeUserAfter(uid) && origemValida(getAfter(userPath(uid)).data))) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.ativo == true);
       allow delete: if principal() && uid != getAfter(config()).data.uidPrincipal;
     }
 
@@ -104,35 +131,246 @@ service cloud.firestore {
     function camposGestor() {
       return ['perfilAnteriorGestor','igrejasAnterioresGestor','comumAnteriorGestor','setorAnteriorGestor'];
     }
-    function transicaoGestor(a,b) {
+    function transicaoGestor(a,b,g) {
       let mudou = a.diff(b).affectedKeys().hasAny(camposGestor());
       return (a.perfil != 'gestor' && b.perfil == 'gestor') ?
-        (global() && a.perfil in ['regional','secretario','encarregado','instrutor']
+        (g && a.perfil in ['regional','secretario','encarregado','instrutor']
           && b.perfilAnteriorGestor == a.perfil
           && b.igrejasAnterioresGestor == a.get('igrejasPorSetor',{})
           && b.comumAnteriorGestor == a.get('idComum','')
-          && b.setorAnteriorGestor == a.get('idSetor','')) :
+          && b.setorAnteriorGestor == a.get('idSetor','') && origemIgual(a,b)) :
         (a.perfil == 'gestor' && b.perfil != 'gestor') ?
-        (global() && b.perfil in ['regional','secretario','encarregado','instrutor']
+        (g && b.perfil in ['regional','secretario','encarregado','instrutor']
           && b.perfil == a.get('perfilAnteriorGestor','')
           && b.get('perfilAnteriorGestor','') == ''
           && b.get('igrejasAnterioresGestor',{}) == {}
           && b.get('comumAnteriorGestor','') == ''
-          && b.get('setorAnteriorGestor','') == '') : !mudou;
+          && b.get('setorAnteriorGestor','') == '' && origemIgual(a,b)) : !mudou;
     }
+    // ETAPA 13 - autorizacao de gabaritos independente dos demais CRUDs.
+    function gabCrud(d) { return d.get('acessos',{}).get('gabaritos',{}); }
+    function gabPerm(acao) {
+      return operational() && gabCrud(u()).get('read',false) == true
+        && gabCrud(u()).get(acao,false) == true;
+    }
+    function gabCrudValido(p) {
+      return p is map && p.keys().hasAll(['read','create','update','delete'])
+        && p.keys().hasOnly(['read','create','update','delete'])
+        && p.read is bool && p.create is bool && p.update is bool && p.delete is bool
+        && (p.read || (!p.create && !p.update && !p.delete));
+    }
+    // Lista explicita; campo singular somente para compatibilidade com registros antigos.
+    function gabCidades(d) {
+      return d.get('cidadesGabaritos', d.get('cidadeGabaritos','') == '' ? [] : [d.cidadeGabaritos]);
+    }
+    function gabCidadesIguais(a,b) {
+      return a.get('cidadeGabaritos','') == b.get('cidadeGabaritos','')
+        && a.get('cidadesGabaritos',null) == b.get('cidadesGabaritos',null);
+    }
+    function gabCidadesFormato(d) {
+      let cs = gabCidades(d);
+      return cs is list && cs.toSet().size() == cs.size() && !cs.hasAny(['',null])
+        && (cs.size() == 0 || (d.perfil == 'gestor' && gabIds(d).size() > 0))
+        && (!d.keys().hasAny(['cidadesGabaritos']) || d.get('cidadeGabaritos','') == '');
+    }
+    function relCrud(d) { return d.get('acessos',{}).get('relatorioGabaritos',{}); }
+    function relCrudValido(p) { return gabCrudValido(p) && !p.create && !p.update && !p.delete; }
+    function gabNovoUsuario(d) {
+      return gabCidadesFormato(d) && gabCidades(d).size() == 0
+        && (gabCrud(d) == {} || gabCrud(d) == {'read':false,'create':false,'update':false,'delete':false})
+        && (relCrud(d) == {} || relCrud(d) == {'read':false,'create':false,'update':false,'delete':false});
+    }
+    function gabAcessoInalterado(a,b,g) {
+      return gabCrud(a) == gabCrud(b) && (gabCidadesIguais(a,b) ||
+        (g && a.perfil == 'gestor' && b.perfil != 'gestor' && gabCidades(b).size() == 0));
+    }
+    // O Firestore nao itera uma lista arbitraria de cidades. Cada acesso municipal
+    // verifica a cidade solicitada e a inclusao integral dos seus setores autorizados.
+    function gabNovoVinculoMunicipal(d) {
+      let cs = gabCidades(d);
+      let ids = d.get('idSetores',[]);
+      let setor = /databases/$(database)/documents/setores/$(ids[ids.size()-1]);
+      return cs.size() == 0 || (existsAfter(setor)
+        && getAfter(setor).data.nomeCidade + ' - ' + getAfter(setor).data.estado in cs);
+    }
+    function gabCidadeAlteracaoValida(a,b,g) {
+      return gabCidadesIguais(a,b) || (g &&
+        ((a.perfil == 'gestor' && b.perfil != 'gestor' && gabCidades(b).size() == 0) ||
+          b.diff(a).affectedKeys().hasOnly(['cidadeGabaritos','cidadesGabaritos','idSetores','idSetor','idComum','igrejasPorSetor'])));
+    }
+    function gabAlteracaoUsuarioPermitida(uid,a,b,g) {
+      let mudouVinculo = b.diff(a).affectedKeys().hasAny(['cidadeGabaritos','cidadesGabaritos','idSetores','idSetor','perfil']);
+      return (!mudouVinculo || gabCidadesFormato(b)) &&
+        (gabAcessoInalterado(a,b,g) || (g && uid != request.auth.uid && (!protectedUser(uid) || get(config()).data.uidPrincipal == request.auth.uid)
+          && (gabCrud(a) == gabCrud(b) || gabCrudValido(gabCrud(b)))
+          && gabCidadeAlteracaoValida(a,b,g)));
+    }
+    function gabIds(d) {
+      let ids = d.get('idSetores',[]);
+      return ids.size() > 0 ? ids : (d.get('idSetor','') != '' ? [d.idSetor] : []);
+    }
+    function gabCidadePath(c) { return /databases/$(database)/documents/cidadesGabaritos/$(c); }
+    function gabCidadeValida(c) { return c is string && c.size() > 0 && c.size() <= 150 && c.matches('^[^/]+$') && c != '.' && c != '..'; }
+    // Chamadores ja exigem sessao operacional e cidade registrada.
+    // A lista explicita e concedida somente pela gestao global. Nao depende da
+    // fotografia antiga dos setores. Legados mantem a verificacao conservadora.
+    function gabCidadeGestor(c) {
+      let d = u();
+      let cs = d.get('cidadesGabaritos',null);
+      return d.perfil == 'gestor' && (cs is list ? c in cs :
+        (d.get('cidadeGabaritos','') == c && gabCidadeSetores(c).size() > 0
+          && gabIds(d).toSet() == gabCidadeSetores(c).toSet()));
+    }
+    function gabCidadeRegistrada(c) { return gabCidadeValida(c) && exists(gabCidadePath(c)); }
+    function gabCidadeSetores(c) { return get(gabCidadePath(c)).data.setores; }
+    function gabVinculos(d) {
+      return d.perfil in ['gestor','regional','secretario'] ? gabIds(d) :
+        d.perfil in ['encarregado','instrutor'] ?
+          (d.get('idSetores',[]).size() > 0 ? d.get('igrejasPorSetor',{}).keys() :
+            (d.get('idComum','') != '' && sector(d.get('idSetor','')) ? [d.idSetor] : [])) : [];
+    }
+    function gabCidadeVisivel(c) {
+      return gabCidadeRegistrada(c) && (global() || gabCidadeGestor(c) ||
+        gabCidadeSetores(c).hasAny(gabVinculos(u())));
+    }
+    // Somente o novo setor criado na mesma transacao pode ser acrescentado
+    // ao indice por um gestor. Nunca remover, trocar ou incluir IDs existentes.
+    function gabIndiceNovoSetor(c, antes, depois) {
+      let ids = depois.get('setores',[]);
+      let id = ids[ids.size()-1];
+      let p = setorPath(id);
+      return manager() && ids is list && ids.size() == antes.size() + 1
+        && ids == antes.concat([id]) && !(id in antes)
+        && novoVinculo(request.auth.uid,id) && existsAfter(p)
+        && getAfter(p).data.nomeCidade + ' - ' + getAfter(p).data.estado == c;
+    }
+    match /cidadesGabaritos/{cidade} {
+      allow get: if global() || (gabPerm('read') && gabCidadeVisivel(cidade));
+      allow list: if global();
+      allow create, update: if global() && gabCidadeValida(cidade)
+        && request.resource.data.keys().hasOnly(['setores'])
+        && request.resource.data.setores is list
+        && request.resource.data.setores.toSet().size() == request.resource.data.setores.size()
+        && !request.resource.data.setores.hasAny(['',null]);
+      allow create: if gabCidadeValida(cidade) && request.resource.data.keys().hasOnly(['setores'])
+        && gabIndiceNovoSetor(cidade, [], request.resource.data);
+      allow update: if gabCidadeValida(cidade) && request.resource.data.keys().hasOnly(['setores'])
+        && gabIndiceNovoSetor(cidade, resource.data.setores, request.resource.data);
+      allow delete: if false;
+    }
+    function gabVisivel(d) {
+      return d.abrangencia == 'global' || (d.abrangencia == 'setor' && sector(d.idSetor))
+        || (d.abrangencia == 'cidade' && gabCidadeVisivel(d.cidade));
+    }
+    function gabGerenciaSetor(s) {
+      return sector(s) && (global() || !manager() || u().keys().hasAny(['cidadesGabaritos']) || u().get('cidadeGabaritos','') == '' ||
+        (gabCidadeRegistrada(u().cidadeGabaritos) && s in gabCidadeSetores(u().cidadeGabaritos)));
+    }
+    function gabGerencia(d) {
+      let a = d.get('abrangencia','global');
+      return a == 'global' ? global() : a == 'setor' ? gabGerenciaSetor(d.idSetor) :
+        a == 'cidade' && gabCidadeRegistrada(d.cidade) && (global() || gabCidadeGestor(d.cidade));
+    }
+    function gabMesmoEscopo(a,b) {
+      return a.get('abrangencia','global') == b.abrangencia
+        && a.get('cidade','') == b.cidade && a.get('idSetor','') == b.idSetor;
+    }
+    match /gabaritosOficiais/{id} {
+      function valido(d) {
+        return id.matches('^[a-f0-9]{32}$')
+          && d.keys().hasAll(['nome','descricao','ativo','consolidado','respostas','abrangencia','cidade','idSetor','criadoEm','criadoPor','atualizadoEm','atualizadoPor'])
+          && d.keys().hasOnly(['nome','descricao','ativo','consolidado','respostas','abrangencia','cidade','idSetor','criadoEm','criadoPor','atualizadoEm','atualizadoPor'])
+          && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 120
+          && d.descricao is string && d.descricao.size() <= 500
+          && d.ativo is bool && d.consolidado is bool
+          && d.respostas is list && d.respostas.size() >= 1 && d.respostas.size() <= 40 && d.respostas.hasOnly(['A','B','C','D'])
+          && ((d.abrangencia == 'global' && d.cidade == '' && d.idSetor == '') ||
+              (d.abrangencia == 'cidade' && d.idSetor == '' && gabCidadeRegistrada(d.cidade)) ||
+              (d.abrangencia == 'setor' && d.cidade == '' && d.idSetor is string && d.idSetor != '' && exists(/databases/$(database)/documents/setores/$(d.idSetor))))
+          && d.criadoEm is timestamp && d.criadoPor is string
+          && d.atualizadoEm == request.time && d.atualizadoPor == request.auth.uid;
+      }
+      // Legacy without scope is global. List queries require scope equality unless global.
+      allow get: if gabPerm('read') && (global() || (resource != null &&
+        (resource.data.get('abrangencia','global') == 'global' || gabVisivel(resource.data))) ||
+        (resource == null && gabPerm('create')));
+      allow list: if gabPerm('read') && (global() || gabVisivel(resource.data));
+      allow create: if gabPerm('create') && valido(request.resource.data) && gabGerencia(request.resource.data)
+        && request.resource.data.consolidado == false
+        && request.resource.data.criadoEm == request.time && request.resource.data.criadoPor == request.auth.uid;
+      allow update: if gabPerm('update') && gabGerencia(resource.data) && valido(request.resource.data)
+        && (gabMesmoEscopo(resource.data,request.resource.data) || gabGerencia(request.resource.data))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome','descricao','ativo','consolidado','respostas','abrangencia','cidade','idSetor','atualizadoEm','atualizadoPor'])
+        && (resource.data.get('consolidado',true) == false ||
+          (request.resource.data.consolidado == true && request.resource.data.respostas == resource.data.respostas));
+      allow delete: if gabPerm('delete') && gabGerencia(resource.data) && resource.data.get('consolidado',true) == false;
+    }
+
+    // Edicao delegada: CRUD usuarios/update + abrangencia completa do alvo.
+    // Perfil nao concede CRUD. Alvos globais, gestores e o proprio UID protegidos.
+    function alvoDelegado(uid,d) {
+      let ator = u();
+      let ids = gabIds(d);
+      let s = d.get('idSetor','');
+      let p = ator.perfil;
+      return uid != request.auth.uid && !protectedUser(uid)
+        && level(d.perfil) > 0 && (p == 'gestor' || level(p) >= level(d.perfil))
+        && setorValido(s) && s in ids && ids.toSet().hasAll(d.get('igrejasPorSetor',{}).keys()) && comumDados(d,ator,false)
+        && (p in ['encarregado','instrutor'] ? ids.size() == 1 && d.get('idSetores',[]).size() == 0 :
+          (gabIds(ator).hasAll(ids) || (ids.size() == 1 && setorDados(ator,ids[0]))));
+    }
+    function crudDelegadoValido(a,b) {
+      let mudou = b.diff(a).affectedKeys();
+      return mudou.hasOnly(['candidatos','grupoExames','solicitacoes','exames','igrejas','instrumentos','criterios','setores','usuarios','logs','gabaritos','relatorioGabaritos'])
+        && (!mudou.hasAny(['candidatos']) || gabCrudValido(b.get('candidatos',{})))
+        && (!mudou.hasAny(['grupoExames']) || gabCrudValido(b.get('grupoExames',{})))
+        && (!mudou.hasAny(['solicitacoes']) || gabCrudValido(b.get('solicitacoes',{})))
+        && (!mudou.hasAny(['exames']) || gabCrudValido(b.get('exames',{})))
+        && (!mudou.hasAny(['igrejas']) || gabCrudValido(b.get('igrejas',{})))
+        && (!mudou.hasAny(['instrumentos']) || gabCrudValido(b.get('instrumentos',{})))
+        && (!mudou.hasAny(['criterios']) || gabCrudValido(b.get('criterios',{})))
+        && (!mudou.hasAny(['setores']) || gabCrudValido(b.get('setores',{})))
+        && (!mudou.hasAny(['usuarios']) || gabCrudValido(b.get('usuarios',{})))
+        && (!mudou.hasAny(['logs']) || gabCrudValido(b.get('logs',{})))
+        && (!mudou.hasAny(['gabaritos']) || gabCrudValido(b.get('gabaritos',{})))
+        && (!mudou.hasAny(['relatorioGabaritos']) || relCrudValido(b.get('relatorioGabaritos',{})));
+    }
+    function editarUsuarioDelegado(uid,a,b,alterados) {
+      return perm('usuarios','update') && alvoDelegado(uid,a)
+        && alterados.hasOnly(['acessos','idComum','igrejasPorSetor'])
+        && (!alterados.hasAny(['acessos']) || crudDelegadoValido(a.get('acessos',{}),b.get('acessos',{})))
+        && (!alterados.hasAny(['idComum','igrejasPorSetor']) ||
+          (!local() && alterados.hasAny(['idComum']) && origemValida(b) && validLinks(b)
+            && b.get('igrejasPorSetor',{}).diff(a.get('igrejasPorSetor',{})).affectedKeys().hasOnly([a.idSetor])));
+    }
+    function atualizarUsuario(uid,a,b) {
+      let alterados = b.diff(a).affectedKeys();
+      let g = global();
+      return signed() && (
+        uid == request.auth.uid && alterados.hasOnly(['idSetores']) && alterados.hasAny(['idSetores']) && !g
+          ? (novoVinculoUsuario(uid) && gabNovoVinculoMunicipal(b))
+          : g ? ((atualizacaoUsuarioGeral(uid,g) && (!alterados.hasAny(['acessos']) ||
+              (uid != request.auth.uid && (relCrud(a) == relCrud(b) ||
+                ((!protectedUser(uid) || principal()) && relCrudValido(relCrud(b))))))))
+            : editarUsuarioDelegado(uid,a,b,alterados)
+      );
+    }
+    function atualizacaoUsuarioGeral(uid,g) {
+      return gabAlteracaoUsuarioPermitida(uid,resource.data,request.resource.data,g) && transicaoGestor(resource.data, request.resource.data,g) && validLinks(request.resource.data) && ((origemIgual(resource.data,request.resource.data) && resource.data.perfil == request.resource.data.perfil) || origemValida(request.resource.data)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || (g && get(config()).data.uidPrincipal == request.auth.uid) ||
+      (g &&
+      get(member(uid)).data.ativo == false &&
+      request.resource.data.diff(resource.data).affectedKeys()
+      .hasOnly(['idSetores', 'idSetor', 'idComum', 'igrejasPorSetor'])));
+    }
+
     match /usuarios/{uid} {
-      allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && target(resource.data)));
+      allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && (target(resource.data) || alvoDelegado(uid,resource.data))));
       allow list: if global() || (perm('usuarios','read') && scope(resource.data)
         && resource.data.perfil in ['regional','secretario','encarregado','instrutor']
         && (manager() || level(resource.data.perfil) <= level(u().perfil))
         && (!local() || common(resource.data)));
-      allow create: if !request.resource.data.keys().hasAny(camposGestor()) && request.resource.data.perfil != 'gestor' && validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
-      allow update: if transicaoGestor(resource.data, request.resource.data) && validLinks(request.resource.data) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || principal() ||
-      (global() &&
-      get(member(uid)).data.ativo == false &&
-      request.resource.data.diff(resource.data).affectedKeys()
-      .hasOnly(['idSetores', 'idSetor', 'idComum', 'igrejasPorSetor']))) && (global() || (perm('usuarios','update') && target(resource.data) && target(request.resource.data) && stable() && request.resource.data.get('acessos',{}) == resource.data.get('acessos',{}) && request.resource.data.perfil == resource.data.perfil && request.resource.data.get('idSetores',[]) == resource.data.get('idSetores',[]) && request.resource.data.get('igrejasPorSetor',{}) == resource.data.get('igrejasPorSetor',{})));
-      allow update: if novoVinculoUsuario(uid);
+      allow create: if gabNovoUsuario(request.resource.data) && !request.resource.data.keys().hasAny(camposGestor()) && request.resource.data.perfil != 'gestor' && origemValida(request.resource.data) && validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
+      allow update: if atualizarUsuario(uid,resource.data,request.resource.data);
       allow delete: if global() && !protectedUser(uid);
     }
 
@@ -187,8 +425,7 @@ service cloud.firestore {
         )
           && (
         global()
-          || usuario.perfil == 'gestor'
-          || usuario.get('acessos', {}).get('grupoExames', {}).get('read', false) == true
+            || usuario.get('acessos', {}).get('grupoExames', {}).get('read', false) == true
           || usuario.get('acessos', {}).get('exames', {}).get('read', false) == true
         );
       }
@@ -229,15 +466,184 @@ service cloud.firestore {
     match /exames/{id} {
       allow read: if common(resource.data) && (perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read'));
       allow create: if exam(request.resource.data) && (perm('exames','create') || (perm('solicitacoes','create') && request.resource.data.status == 'solicitado'));
-      allow update: if exam(resource.data) && exam(request.resource.data) && stable() && (perm('exames','update') || (perm('solicitacoes','update') && resource.data.status == 'solicitado' && request.resource.data.status == 'solicitado'));
+      function alunoConfere(d) { let a = student(d); return a.idSetor == d.idSetor && a.idComum == d.idComum; }
+      function atualizaExame(a,b,usuario,g) {
+        return a.idSetor == b.idSetor && comumDados(a,usuario,g)
+          && alunoConfere(a)
+          && ((a.idAluno == b.idAluno && a.idComum == b.idComum) ||
+            (comumDados(b,usuario,g) && alunoConfere(b)))
+          && (permDados(usuario,g,'exames','update') ||
+            (a.status == 'solicitado' && b.status == 'solicitado' && permDados(usuario,g,'solicitacoes','update')));
+      }
+      allow update: if operational() && atualizaExame(resource.data,request.resource.data,u(),globalAtivo());
       allow delete: if exam(resource.data) && perm('exames','delete');
+    }
+
+    // ETAPA 14.1 - respostas protegidas, vinculadas à nota na mesma transação.
+    match /exames/{exameId}/correcoesGabarito/{correcaoId} {
+      function examePath() { return /databases/$(database)/documents/exames/$(exameId); }
+      function camposTentativa(d) {
+        return d.tentativa == 'recuperacao' ? ['idCorrecaoGabaritoRecuperacao','notaRecuperacao','dataRecuperacao'] : ['idCorrecaoGabarito','nota','dataLancamento'];
+      }
+      function indiceValido(d,e) {
+        return d.indiceEtapa is int && d.indiceEtapa >= 0 && d.indiceEtapa < e.etapas.size()
+          && e.etapas[d.indiceEtapa].ordem == d.ordem;
+      }
+      function registroAtivo(d,e) {
+        let c = camposTentativa(d);
+        return indiceValido(d,e) && e.status != 'cancelado' && e.tipoExame == '001'
+          && e.idAluno == d.idAluno && e.idSetor == d.idSetor && e.idComum == d.idComum
+          && e.get('idGrupoExame','') == d.idGrupoExame
+          && e.etapas[d.indiceEtapa].get(c[0],'') == correcaoId
+          && e.etapas[d.indiceEtapa].get(c[1],null) == d.nota
+          && e.etapas[d.indiceEtapa].get(c[2],'') == d.dataLancamento;
+      }
+      function gabaritoCompativel(d,g) {
+        let a = g.get('abrangencia','global');
+        return g.ativo == true && g.get('consolidado',true) == true && g.nome == d.nomeGabarito
+          && g.respostas == d.respostasCorretas && (a == 'global' ||
+            (a == 'setor' && g.idSetor == d.idSetor) ||
+            (a == 'cidade' && d.idSetor in gabCidadeSetores(g.cidade) &&
+              get(setorPath(d.idSetor)).data.nomeCidade + ' - ' + get(setorPath(d.idSetor)).data.estado == g.cidade));
+      }
+      function formatoRegistro(d) {
+        return d.keys().hasAll(['idGabarito','nomeGabarito','respostasCorretas','respostasAluno','ordem','tentativa','nota','notaMaxima','indiceEtapa','idAluno','idSetor','idComum','idGrupoExame','dataLancamento','criadoEm','criadoPor'])
+          && d.keys().hasOnly(['idGabarito','nomeGabarito','respostasCorretas','respostasAluno','ordem','tentativa','nota','notaMaxima','indiceEtapa','idAluno','idSetor','idComum','idGrupoExame','dataLancamento','criadoEm','criadoPor','categoriaExame'])
+          && d.idGabarito is string && d.idGabarito.matches('^[a-f0-9]{32}$')
+          && d.tentativa in ['normal','recuperacao'] && d.ordem is int && d.ordem >= 0
+          && d.respostasCorretas is list && d.respostasCorretas.size() >= 1 && d.respostasCorretas.size() <= 40
+          && d.respostasAluno is list && d.respostasAluno.size() == d.respostasCorretas.size()
+          && d.respostasAluno.hasOnly(['A','B','C','D','em-branco','multipla'])
+          && d.nota is number && d.notaMaxima is number && d.notaMaxima > 0 && d.nota >= 0 && d.nota <= d.notaMaxima
+          && d.dataLancamento is string && d.dataLancamento != ''
+          && d.criadoEm == request.time && d.criadoPor == request.auth.uid;
+      }
+      // Referencias academicas exclusivamente do grupo vigente.
+      function tentativaPelasNotas(d,e,c) {
+        let etapa = e.etapas[d.indiceEtapa];
+        let nota = etapa.get('nota',null);
+        let minima = c.notaMinima;
+        let maxima = c.notaMaxima;
+        let minimaRec = c.get('notaMinRecuperacao',null);
+
+        return c.ordem == 1
+          && c.nome == 'PARTE TEÓRICA'
+          && maxima == d.notaMaxima
+          && minima is number
+          && minima >= 0
+          && minima <= maxima
+          && etapa.get('notaRecuperacao',null) == null
+          && (d.tentativa == 'normal'
+            ? nota == null
+            : (nota is number
+              && minimaRec is number
+              && minimaRec >= 0
+              && nota >= minimaRec
+              && nota < minima));
+      }
+
+      function indiceCategoriaOptica(categorias,tipo) {
+        let n = categorias.size();
+
+        return n > 0 && categorias[0].tipo == tipo ? 0 :
+          n > 1 && categorias[1].tipo == tipo ? 1 :
+          n > 2 && categorias[2].tipo == tipo ? 2 :
+          n > 3 && categorias[3].tipo == tipo ? 3 : -1;
+      }
+
+      function categoriaOpticaValida(d,e,categorias,i) {
+        return i >= 0
+          && categorias[i].avaliacao is list
+          && categorias[i].avaliacao.size() > 0
+          && tentativaPelasNotas(
+            d,e,categorias[i].avaliacao[0]);
+      }
+
+      function periodoOpticoValido(d,e,p) {
+        let categorias = p.etapas;
+
+        return p.categoriaExame == '001'
+          && categorias is list
+          && categorias.size() <= 4
+          && categoriaOpticaValida(
+            d,e,categorias,
+            indiceCategoriaOptica(categorias,e.categoriaExame)
+          );
+      }
+
+      function grupoOpticoValido(d,e) {
+        let g = get(
+          /databases/$(database)/documents/grupoExames/$(e.idGrupoExame)
+        ).data;
+
+        return g.idSetor == e.idSetor
+          && g.concluido == false
+          && g.periodos is list
+          && g.periodos.size() == 1
+          && periodoOpticoValido(d,e,g.periodos[0]);
+      }
+
+      function novaTentativa(d,a,b) {
+        let i = d.indiceEtapa;
+        let c = camposTentativa(d);
+        let antes = a.etapas[i];
+        let depois = b.etapas[i];
+        let estados = ['agendado','emAndamento','recuperacao','aprovado','reprovado'];
+
+        return i is int && i >= 0
+          && antes.ordem == 1
+          && depois.ordem == 1
+          && d.ordem == 1
+          && a.tipoExame == '001'
+          && b.tipoExame == '001'
+          && a.status in estados
+          && b.status in estados
+          && a.categoriaExame in ['101','102','103','104']
+          && a.categoriaExame == b.categoriaExame
+          && d.get('categoriaExame',a.categoriaExame) == a.categoriaExame
+          && a.idAluno == b.idAluno
+          && a.idSetor == b.idSetor
+          && a.idComum == b.idComum
+          && b.idAluno == d.idAluno
+          && b.idSetor == d.idSetor
+          && b.idComum == d.idComum
+          && a.idGrupoExame != ''
+          && a.idGrupoExame == b.idGrupoExame
+          && b.idGrupoExame == d.idGrupoExame
+          && antes.get(c[0],'') != correcaoId
+          && antes.get(c[1],null) == null
+          && depois.get(c[0],'') == correcaoId
+          && depois.get(c[1],null) == d.nota
+          && depois.get(c[2],'') == d.dataLancamento
+          && (d.tentativa == 'normal'
+            ? depois.get('notaRecuperacao',null) == null
+            : depois.get('nota',null) == antes.get('nota',null))
+          && grupoOpticoValido(d,a);
+      }
+
+      function leituraRegistro(d,e,usuario,g) {
+        return usuario.get('acessos',{}).get('relatorioGabaritos',{}).get('read',false) == true
+          && permDados(usuario,g,'exames','read') && comumDados(e,usuario,g) && registroAtivo(d,e);
+      }
+      allow get: if operational() && resource != null && exists(examePath())
+        && leituraRegistro(resource.data,get(examePath()).data,u(),globalAtivo());
+      allow list: if false;
+      function gravacaoRegistro(d,a,b,usuario,g) {
+        return permDados(usuario,g,'exames','update') && gabCrud(usuario).get('read',false) == true
+          && formatoRegistro(d) && novaTentativa(d,a,b)
+          && gabaritoCompativel(d,get(/databases/$(database)/documents/gabaritosOficiais/$(d.idGabarito)).data);
+      }
+      allow create: if operational() && gravacaoRegistro(request.resource.data,get(examePath()).data,getAfter(examePath()).data,u(),globalAtivo());
+      allow update, delete: if false;
     }
 
     match /setores/{id} {
       allow get: if sector(id);
-      allow list: if global();
+      allow list: if global() || (operational() && cidadeIntegral(u(),resource.data));
       allow create: if global() || novoVinculo(request.auth.uid, id);
-      allow update: if global() || (manager() && sector(id));
+      allow update: if global() || (perm('setores','update') && sector(id) && !local()
+        && request.resource.data.nomeCidade == resource.data.nomeCidade
+        && request.resource.data.estado == resource.data.estado);
       allow delete: if global();
     }
 
@@ -245,12 +651,12 @@ service cloud.firestore {
       allow read: if global() || scope(resource.data);
 
       allow create: if global() ||
-      (manager() && scope(request.resource.data));
+      (perm('igrejas','create') && !local() && scope(request.resource.data));
 
       allow update: if global() ||
-      (manager() && scope(resource.data) && stable());
+      (perm('igrejas','update') && scope(resource.data) && stable() && (!local() || id == igrejaAutorizada(u(),resource.data.idSetor)));
 
-      allow delete: if global();
+      allow delete: if global() || (perm('igrejas','delete') && !local() && scope(resource.data));
     }
 
 
@@ -270,7 +676,8 @@ service cloud.firestore {
       function logScope(d, alvo) {
         return d.idSetor == (d.colecao == 'setores' ? d.documentoId : alvo.get('idSetor',''))
           && d.idComum == alvo.get('idComum','')
-          && (global() || (d.colecao == 'setores' && d.acao == 'cadastro' && novoVinculo(request.auth.uid, d.documentoId)) || (d.colecao in ['candidatos','exames','usuarios'] ? common(d) : scope(d)));
+          && (d.colecao in ['candidatos','exames','usuarios'] ? (global() || common(d)) :
+            (global() || (d.colecao == 'setores' && d.acao == 'cadastro' && novoVinculo(request.auth.uid, d.documentoId)) || scope(d)));
       }
 
       function logValid(d) {

@@ -1,3 +1,4 @@
+import { projetarExameCalculado } from '../../../services/exame-resultado';
 import { Component, OnInit } from '@angular/core';
 import {
   FormBuilder,
@@ -636,9 +637,25 @@ export class AlunosComponent implements OnInit {
       this.firestoreService.getExames(),
       this.firestoreService.getSemestres(),
     ]).subscribe(([exames, grupos]) => {
+      if (
+        !this.modoHistorico ||
+        this.alunoHistoricoSelecionado?.id !== aluno.id
+      ) {
+        return;
+      }
+
+      const gruposPorId = new Map(
+        grupos.map(g => [g.id, g]),
+      );
+
       this.historicoAluno = exames
-        .filter((e) => e.idAluno === aluno.id)
-        .filter((e) =>
+        .filter(e => e.idAluno === aluno.id)
+        .map(e => projetarExameCalculado(
+          e,
+          gruposPorId.get(e.idGrupoExame),
+        ))
+        .filter(e => e !== null)
+        .filter(e =>
           ['aprovado', 'reprovado', 'cancelado'].includes(e.status),
         )
         .flatMap((exame) => {

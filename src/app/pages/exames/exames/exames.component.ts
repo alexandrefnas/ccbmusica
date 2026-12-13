@@ -1,3 +1,4 @@
+import { calcularResultadoExame, calcularResultadoEtapa, projetarExameCalculado } from '../../../services/exame-resultado';
 import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
@@ -272,6 +273,8 @@ export class ExamesComponent implements OnInit {
   solicitarFecharNota(): void {
     if (!this.salvandoNotaOptica) this.fecharModalNota();
   }
+
+  private tentativaEmEdicao: 'normal' | 'recuperacao' | null = null;
 
   modoFichaAvaliacao = false;
   notasDisponiveis: number[] = [0, 5, 6, 7, 8, 9, 10];
@@ -1046,8 +1049,24 @@ export class ExamesComponent implements OnInit {
 
       const idsAlunosPermitidos = alunosPermitidos.map((a) => a.id);
 
-      const dadosExames: ExameTabela[] = exames
-        .filter((exame) => {
+      const gruposPorId = new Map(
+        grupos.map(g => [g.id, g]),
+      );
+
+      const examesCalculados = exames.map(exame => {
+        const calculado = projetarExameCalculado(
+          exame,
+          gruposPorId.get(exame.idGrupoExame),
+        );
+
+        return {
+          exame: calculado ?? exame,
+          valido: calculado !== null,
+        };
+      });
+
+      const dadosExames: ExameTabela[] = examesCalculados
+        .filter(({ exame }) => {
           const grupo = grupos.find((g) => g.id === exame.idGrupoExame);
 
           return (
@@ -1056,7 +1075,7 @@ export class ExamesComponent implements OnInit {
               (!!grupo && grupo.concluido !== true))
           );
         })
-        .map((exame) => {
+        .map(({ exame, valido }) => {
           const alunoFiltro = alunosPermitidos.find(
             (a) => a.id === exame.idAluno,
           );
@@ -1068,12 +1087,14 @@ export class ExamesComponent implements OnInit {
             exame.etapaAtual,
           );
 
-          const statusEfetivo = exameEstaAusente(
-            exame,
-            grupos.find((g) => g.id === exame.idGrupoExame),
-          )
-            ? 'ausente'
-            : exame.status;
+          const statusEfetivo = !valido
+            ? 'indeterminado'
+            : exameEstaAusente(
+                exame,
+                gruposPorId.get(exame.idGrupoExame),
+              )
+              ? 'ausente'
+              : exame.status;
           return {
             ...exame,
 
@@ -1114,7 +1135,9 @@ export class ExamesComponent implements OnInit {
             statusLabel: this.formatarStatus(statusEfetivo),
 
             etapaAtualLabel:
-              exame.status === 'aprovado'
+              !valido
+                ? 'CONFIGURAÇÃO INVÁLIDA'
+                : exame.status === 'aprovado'
                 ? 'CONCLUÍDO'
                 : exame.status === 'reprovado'
                   ? 'REPROVADO'
@@ -1345,6 +1368,7 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
+    this.tentativaEmEdicao = null;
     this.modoFichaAvaliacao = true;
 
     this.exameSelecionado = exame;
@@ -1431,6 +1455,7 @@ export class ExamesComponent implements OnInit {
   // }
 
   voltarTabela(): void {
+    this.tentativaEmEdicao = null;
     this.tabelaVisivel = true;
     this.exameSelecionado = null;
     this.etapaSelecionada = null;
@@ -1555,6 +1580,7 @@ export class ExamesComponent implements OnInit {
       reprovado: 'REPROVADO',
       cancelado: 'CANCELADO',
       ausente: 'AUSENTE',
+      indeterminado: 'INDETERMINADO',
     };
 
     return mapa[status] || status;
@@ -1639,6 +1665,24 @@ export class ExamesComponent implements OnInit {
       etapas: [],
     };
 
+    if (
+      this.dadosParaEditar?.id &&
+      this.dadosParaEditar.status !== 'solicitado' &&
+      (
+        this.dadosParaEditar.status === 'cancelado' ||
+        baseData.idAluno !== this.dadosParaEditar.idAluno ||
+        baseData.tipoExame !== this.dadosParaEditar.tipoExame ||
+        baseData.categoriaExame !== this.dadosParaEditar.categoriaExame
+      )
+    ) {
+      this.snackBar.open(
+        'Não é permitido alterar o vínculo de um exame já aceito.',
+        'Fechar',
+        { duration: 4000 },
+      );
+      return;
+    }
+
     const nomeAluno =
       this.listaAlunos.find((a) => a.value === baseData.idAluno)?.label ||
       'ALUNO';
@@ -1719,6 +1763,8 @@ export class ExamesComponent implements OnInit {
   // }
 
   podeLancarNota(item: ExameTabela): boolean {
+    if (item.statusEfetivo === 'indeterminado') return false;
+
     const avaliacaoGrupo = this.buscarAvaliacaoDoGrupo(item, item.etapaAtual);
 
     const dataLancamento =
@@ -1737,6 +1783,7 @@ export class ExamesComponent implements OnInit {
   }
 
   lancarNota(exame: ExameTabela): void {
+    this.tentativaEmEdicao = null;
     this.correcaoOptica = null;
     this.modoFichaAvaliacao = false;
 
@@ -1918,7 +1965,7 @@ export class ExamesComponent implements OnInit {
 
     const notaMaxima = Number(this.configEtapaSelecionada?.notaMaxima ?? 0);
 
-    const notaMinima = Number(this.configEtapaSelecionada?.notaMinima ?? 0);
+
 
     /*
      * Média bruta dos critérios na escala de 0 a 10.
@@ -1946,11 +1993,26 @@ export class ExamesComponent implements OnInit {
       ? notaFinalArredondada.toFixed(2).replace('.', ',')
       : '';
 
-    this.resultadoFicha = quantidadeNotas
-      ? notaFinalArredondada >= notaMinima
-        ? 'Aprovado'
-        : 'Reprovado'
-      : '';
+    const configResultado = this.configEtapaSelecionada;
+
+    this.resultadoFicha = '';
+
+    if (quantidadeNotas && configResultado) {
+      try {
+        const resultado = calcularResultadoEtapa(
+          notaFinalArredondada,
+          null,
+          configResultado,
+        );
+
+        this.resultadoFicha =
+          resultado === 'aprovado' ? 'Aprovado' :
+          resultado === 'recuperacao' ? 'Recuperação' :
+          resultado === 'reprovado' ? 'Reprovado' : '';
+      } catch {
+        this.resultadoFicha = '';
+      }
+    }
 
     this.notaForm.patchValue(
       {
@@ -2153,25 +2215,7 @@ export class ExamesComponent implements OnInit {
 
     const nota = this.converterNotaParaNumero(valorNota);
 
-    const notaMinima = Number(configEtapa.notaMinima ?? 0);
-
     const notaMaxima = Number(configEtapa.notaMaxima ?? 0);
-
-    // const notaMinRecuperacao =
-    //   configEtapa.notaMinRecuperacao !== null &&
-    //   configEtapa.notaMinRecuperacao !== undefined
-    //     ? Number(configEtapa.notaMinRecuperacao)
-    //     : null;
-
-    const possuiRecuperacao =
-      configEtapa.notaMinRecuperacao !== null &&
-      configEtapa.notaMinRecuperacao !== undefined &&
-      configEtapa.notaMinRecuperacao !== '' &&
-      !isNaN(Number(configEtapa.notaMinRecuperacao));
-
-    const notaMinRecuperacao = possuiRecuperacao
-      ? Number(configEtapa.notaMinRecuperacao)
-      : null;
 
     if (isNaN(nota)) {
       this.snackBar.open('Nota inválida.', 'Fechar', {
@@ -2225,7 +2269,9 @@ export class ExamesComponent implements OnInit {
       observacao = [observacao, registro].filter(Boolean).join(' | ');
     }
 
-    const emRecuperacao = this.estaEmRecuperacao(exame, etapa);
+    const emRecuperacao = this.tentativaEmEdicao !== null
+      ? this.tentativaEmEdicao === 'recuperacao'
+      : this.estaEmRecuperacao(exame, etapa);
 
     const nomeAluno = this.getNomeAluno(exame.idAluno);
 
@@ -2261,117 +2307,7 @@ export class ExamesComponent implements OnInit {
       }
     }
 
-    let novoStatus: Exames['status'] = 'emAndamento';
-    let novaEtapaAtual = etapa.ordem;
 
-    /*
-     * Variável específica para a mensagem.
-     * Evita o erro de comparação de tipos do TypeScript.
-     */
-    let entrouEmRecuperacao = false;
-
-    // const etapasAtualizadas = exame.etapas.map((e) => {
-    //   /*
-    //    * As outras etapas permanecem como estão.
-    //    */
-    //   if (e.ordem !== etapa.ordem) {
-    //     return {
-    //       ...e,
-    //     };
-    //   }
-
-    //   /*
-    //    * LANÇAMENTO DA NOTA DE RECUPERAÇÃO
-    //    */
-    //   if (emRecuperacao) {
-    //     const aprovadoNaRecuperacao = nota >= notaMinima;
-
-    //     novoStatus = aprovadoNaRecuperacao ? 'emAndamento' : 'reprovado';
-
-    //     return {
-    //       ...e,
-
-    //       notaRecuperacao: nota,
-    //       dataRecuperacao: formatarDataString(new Date()),
-    //       professorRecuperacao: professorLancamento,
-    //       observacaoRecuperacao: observacao,
-
-    //       resultado: aprovadoNaRecuperacao
-    //         ? ('aprovado' as const)
-    //         : ('reprovado' as const),
-    //     };
-    //   }
-
-    //   /*
-    //    * APROVADO DIRETAMENTE
-    //    */
-    //   if (nota >= notaMinima) {
-    //     novoStatus = 'emAndamento';
-
-    //     return {
-    //       ...e,
-
-    //       nota,
-    //       resultado: 'aprovado' as const,
-    //       dataLancamento: formatarDataString(new Date()),
-    //       professorLancamento,
-    //       observacaoLancamento: observacao,
-
-    //       notaRecuperacao: null,
-    //       dataRecuperacao: '',
-    //       professorRecuperacao: '',
-    //       observacaoRecuperacao: '',
-    //     };
-    //   }
-
-    //   /*
-    //    * ENTROU EM RECUPERAÇÃO
-    //    */
-    //   // if (notaMinRecuperacao !== null && nota >= notaMinRecuperacao) {
-    //   if (
-    //     possuiRecuperacao &&
-    //     notaMinRecuperacao !== null &&
-    //     nota >= notaMinRecuperacao
-    //   ) {
-    //     novoStatus = 'recuperacao';
-    //     entrouEmRecuperacao = true;
-
-    //     return {
-    //       ...e,
-
-    //       nota,
-    //       resultado: 'recuperacao' as const,
-    //       dataLancamento: formatarDataString(new Date()),
-    //       professorLancamento,
-    //       observacaoLancamento: observacao,
-
-    //       notaRecuperacao: null,
-    //       dataRecuperacao: '',
-    //       professorRecuperacao: '',
-    //       observacaoRecuperacao: '',
-    //     };
-    //   }
-
-    //   /*
-    //    * REPROVADO DIRETAMENTE
-    //    */
-    //   novoStatus = 'reprovado';
-
-    //   return {
-    //     ...e,
-
-    //     nota,
-    //     resultado: 'reprovado' as const,
-    //     dataLancamento: formatarDataString(new Date()),
-    //     professorLancamento,
-    //     observacaoLancamento: observacao,
-
-    //     notaRecuperacao: null,
-    //     dataRecuperacao: '',
-    //     professorRecuperacao: '',
-    //     observacaoRecuperacao: '',
-    //   };
-    // });
 
     const montarLicoesAvaliadas = (e: any): LicaoAvaliada[] => {
       if (!this.modoFichaAvaliacao) {
@@ -2391,149 +2327,63 @@ export class ExamesComponent implements OnInit {
       }));
     };
 
-    const etapasAtualizadas = exame.etapas.map((e) => {
-      /*
-       * As outras etapas permanecem inalteradas.
-       */
+    const etapasComNotas = exame.etapas.map((e) => {
       if (e.ordem !== etapa.ordem) {
-        return {
-          ...e,
-        };
+        return { ...e };
       }
 
-      /*
-       * LANÇAMENTO DA NOTA DE RECUPERAÇÃO
-       */
       if (emRecuperacao) {
-        const aprovadoNaRecuperacao = nota >= notaMinima;
-
-        novoStatus = aprovadoNaRecuperacao ? 'emAndamento' : 'reprovado';
-
         return {
           ...e,
-
           notaRecuperacao: nota,
           dataRecuperacao: formatarDataString(new Date()),
           professorRecuperacao: professorLancamento,
           observacaoRecuperacao: observacao,
-
-          resultado: aprovadoNaRecuperacao
-            ? ('aprovado' as const)
-            : ('reprovado' as const),
-
           licoesAvaliadas: montarLicoesAvaliadas(e),
         };
       }
-
-      /*
-       * APROVADO DIRETAMENTE
-       */
-      if (nota >= notaMinima) {
-        novoStatus = 'emAndamento';
-
-        return {
-          ...e,
-
-          nota,
-          resultado: 'aprovado' as const,
-          dataLancamento: formatarDataString(new Date()),
-          professorLancamento,
-          observacaoLancamento: observacao,
-
-          notaRecuperacao: null,
-          dataRecuperacao: '',
-          professorRecuperacao: '',
-          observacaoRecuperacao: '',
-
-          licoesAvaliadas: montarLicoesAvaliadas(e),
-        };
-      }
-
-      /*
-       * ENTROU EM RECUPERAÇÃO
-       */
-      if (
-        possuiRecuperacao &&
-        notaMinRecuperacao !== null &&
-        nota >= notaMinRecuperacao
-      ) {
-        novoStatus = 'recuperacao';
-        entrouEmRecuperacao = true;
-
-        return {
-          ...e,
-
-          nota,
-          resultado: 'recuperacao' as const,
-          dataLancamento: formatarDataString(new Date()),
-          professorLancamento,
-          observacaoLancamento: observacao,
-
-          notaRecuperacao: null,
-          dataRecuperacao: '',
-          professorRecuperacao: '',
-          observacaoRecuperacao: '',
-
-          licoesAvaliadas: montarLicoesAvaliadas(e),
-        };
-      }
-
-      /*
-       * REPROVADO DIRETAMENTE
-       */
-      novoStatus = 'reprovado';
 
       return {
         ...e,
-
         nota,
-        resultado: 'reprovado' as const,
         dataLancamento: formatarDataString(new Date()),
         professorLancamento,
         observacaoLancamento: observacao,
-
-        notaRecuperacao: null,
-        dataRecuperacao: '',
-        professorRecuperacao: '',
-        observacaoRecuperacao: '',
-
         licoesAvaliadas: montarLicoesAvaliadas(e),
       };
     });
 
-    const etapaAtualizada = etapasAtualizadas.find(
-      (e) => e.ordem === etapa.ordem,
+    const calculo = calcularResultadoExame(
+      { ...exame, etapas: etapasComNotas },
+      this.gruposExames.find(g => g.id === exame.idGrupoExame),
     );
 
-    /*
-     * Só avança quando a etapa foi aprovada.
-     */
-    if (etapaAtualizada?.resultado === 'aprovado') {
-      const proximaEtapa = etapasAtualizadas.find(
-        (e) => e.ordem === etapa.ordem + 1,
+    if (!calculo.valido || calculo.status === 'indeterminado') {
+      this.snackBar.open(
+        calculo.motivo || 'Configuracao de avaliacao invalida.',
+        'Fechar',
+        { duration: 4000 },
       );
-
-      if (proximaEtapa) {
-        proximaEtapa.resultado = 'pendente';
-
-        novaEtapaAtual = proximaEtapa.ordem;
-        novoStatus = 'emAndamento';
-      } else {
-        novaEtapaAtual = etapa.ordem;
-        novoStatus = 'aprovado';
-      }
-    } else {
-      /*
-       * Em recuperação ou reprovado, permanece na mesma etapa.
-       */
-      novaEtapaAtual = etapa.ordem;
+      return;
     }
+
+    // Compatibilidade temporaria com os modulos legados.
+    const etapasAtualizadas = etapasComNotas.map(e => ({
+      ...e,
+      resultado: calculo.etapas.find(c => c.ordem === e.ordem)
+        ?.resultado ?? e.resultado,
+    }));
+
+    const etapaAtualizada = etapasAtualizadas.find(
+      e => e.ordem === etapa.ordem,
+    );
+
+    const entrouEmRecuperacao =
+      etapaAtualizada?.resultado === 'recuperacao';
 
     try {
       await this.firestoreService.updateExame(exame.id!, {
-        etapas: etapasAtualizadas,
-        etapaAtual: novaEtapaAtual,
-        status: novoStatus,
+        etapas: etapasComNotas,
       }, registroOptico ? { registro: registroOptico, original: exame } : undefined);
 
       if (!this.tabelaVisivel) {
@@ -2926,17 +2776,37 @@ export class ExamesComponent implements OnInit {
     }
   }
 
-  alterarNota(exame: ExameTabela): void {
-    const etapasComNota = exame.etapas.filter((e) => e.nota !== null);
+  private obterUltimaEtapaComNota(exame: Exames) {
+    return [...exame.etapas]
+      .sort((a, b) => b.ordem - a.ordem)
+      .find(etapa =>
+        etapa.notaRecuperacao != null || etapa.nota != null
+      );
+  }
 
-    if (!etapasComNota.length) {
+  alterarNota(exame: ExameTabela): void {
+    this.tentativaEmEdicao = null;
+    this.correcaoOptica = null;
+    this.modoFichaAvaliacao = false;
+    if (exame.statusEfetivo === 'indeterminado') {
+      this.snackBar.open(
+        'Confira a configuração do grupo de avaliação.',
+        'Fechar',
+        { duration: 4000 },
+      );
+      return;
+    }
+
+    const ultimaEtapaLancada = this.obterUltimaEtapaComNota(exame);
+
+    if (!ultimaEtapaLancada) {
       this.snackBar.open('Nenhuma nota lançada para alterar.', 'Fechar', {
         duration: 3000,
       });
       return;
     }
 
-    const ultimaEtapaLancada = etapasComNota[etapasComNota.length - 1];
+
 
     const configEtapa = this.buscarAvaliacaoDoGrupo(
       exame,
@@ -2958,11 +2828,31 @@ export class ExamesComponent implements OnInit {
     this.etapaSelecionada = ultimaEtapaLancada;
     this.configEtapaSelecionada = configEtapa;
 
-    this.notaForm.patchValue({
-      nota: ultimaEtapaLancada.nota,
-      professorLancamento:
-        ultimaEtapaLancada.professorLancamento || this.auth.usuario?.nome || '',
+    const recuperacao = ultimaEtapaLancada.notaRecuperacao != null;
+
+    this.tentativaEmEdicao = recuperacao ? 'recuperacao' : 'normal';
+
+    const notaControl = this.notaForm.get('nota');
+
+    notaControl?.setValidators([
+      Validators.required,
+      Validators.min(0),
+      Validators.max(configEtapa.notaMaxima ?? 0),
+    ]);
+
+    this.notaForm.reset({
+      nota: recuperacao
+        ? ultimaEtapaLancada.notaRecuperacao
+        : ultimaEtapaLancada.nota,
+      professorLancamento: recuperacao
+        ? ultimaEtapaLancada.professorRecuperacao || this.auth.usuario?.nome || ''
+        : ultimaEtapaLancada.professorLancamento || this.auth.usuario?.nome || '',
+      observacaoLancamento: recuperacao
+        ? ultimaEtapaLancada.observacaoRecuperacao || ''
+        : ultimaEtapaLancada.observacaoLancamento || '',
     });
+
+    notaControl?.updateValueAndValidity();
 
     this.mostrarModalNota = true;
   }
@@ -3039,14 +2929,7 @@ export class ExamesComponent implements OnInit {
 
     if (!exame?.id) return;
 
-    const etapasOrdenadas = [...exame.etapas].sort((a, b) => b.ordem - a.ordem);
-
-    const ultimaEtapa = etapasOrdenadas.find(
-      (etapa) =>
-        (etapa.notaRecuperacao !== null &&
-          etapa.notaRecuperacao !== undefined) ||
-        (etapa.nota !== null && etapa.nota !== undefined),
-    );
+    const ultimaEtapa = this.obterUltimaEtapaComNota(exame);
 
     if (!ultimaEtapa) {
       this.snackBar.open('Não existe nenhuma nota para excluir.', 'Fechar', {
@@ -3083,100 +2966,60 @@ export class ExamesComponent implements OnInit {
      * Se existe nota de recuperação, exclui somente ela.
      * A nota original permanece e o aluno volta para recuperação.
      */
-    if (temNotaRecuperacao) {
-      const etapasAtualizadas = exame.etapas.map((etapa) =>
-        etapa.ordem === ultimaEtapa.ordem
-          ? {
-              ...etapa,
-              resultado: 'recuperacao' as const,
-              notaRecuperacao: null,
-              dataRecuperacao: '',
-              professorRecuperacao: '',
-              observacaoRecuperacao: '',
-            }
-          : { ...etapa },
-      );
+    const etapasComNotas = exame.etapas.map(etapa => {
+      if (etapa.ordem !== ultimaEtapa.ordem) {
+        return { ...etapa };
+      }
 
-      await this.firestoreService.updateExame(exame.id, {
-        etapas: etapasAtualizadas,
-        etapaAtual: ultimaEtapa.ordem,
-        status: 'recuperacao',
-      });
+      if (temNotaRecuperacao) {
+        return {
+          ...etapa,
+          notaRecuperacao: null,
+          dataRecuperacao: '',
+          professorRecuperacao: '',
+          observacaoRecuperacao: '',
+        };
+      }
 
+      return {
+        ...etapa,
+        nota: null,
+        dataLancamento: '',
+        professorLancamento: '',
+        observacaoLancamento: '',
+        notaRecuperacao: null,
+        dataRecuperacao: '',
+        professorRecuperacao: '',
+        observacaoRecuperacao: '',
+        licoesAvaliadas: [],
+      };
+    });
+
+    const calculo = calcularResultadoExame(
+      { ...exame, etapas: etapasComNotas },
+      this.gruposExames.find(g => g.id === exame.idGrupoExame),
+    );
+
+    if (!calculo.valido || calculo.status === 'indeterminado') {
       this.snackBar.open(
-        'Nota da recuperação excluída com sucesso!',
+        calculo.motivo || 'Configuracao de avaliacao invalida.',
         'Fechar',
         { duration: 4000 },
       );
-
-      this.fecharModalNota();
       return;
     }
 
-    /*
-     * Procura a etapa anterior antes de limpar a última.
-     */
-    const etapaAnterior = etapasOrdenadas.find(
-      (etapa) =>
-        etapa.ordem < ultimaEtapa.ordem &&
-        etapa.nota !== null &&
-        etapa.nota !== undefined,
-    );
+    const etapasAtualizadas = etapasComNotas.map(etapa => ({
+      ...etapa,
+      resultado: calculo.etapas.find(c => c.ordem === etapa.ordem)
+        ?.resultado ?? etapa.resultado,
+    }));
 
-    const novaEtapaAtual = ultimaEtapa.ordem;
-
-    const etapasAtualizadas = exame.etapas.map((etapa) => {
-      // A etapa cuja nota foi excluída fica pendente.
-      if (etapa.ordem === ultimaEtapa.ordem) {
-        return {
-          ...etapa,
-
-          nota: null,
-          resultado: 'pendente' as const,
-          dataLancamento: '',
-          professorLancamento: '',
-          observacaoLancamento: '',
-
-          notaRecuperacao: null,
-          dataRecuperacao: '',
-          professorRecuperacao: '',
-          observacaoRecuperacao: '',
-          licoesAvaliadas: [],
-        };
-      }
-
-      // Etapas posteriores ficam bloqueadas.
-      if (etapa.ordem > novaEtapaAtual) {
-        return {
-          ...etapa,
-
-          nota: null,
-          resultado: 'bloqueado' as const,
-          dataLancamento: '',
-          professorLancamento: '',
-          observacaoLancamento: '',
-
-          notaRecuperacao: null,
-          dataRecuperacao: '',
-          professorRecuperacao: '',
-          observacaoRecuperacao: '',
-          licoesAvaliadas: [],
-        };
-      }
-
-      return { ...etapa };
-    });
-
-    const statusAtualizado: Exames['status'] = etapaAnterior
-      ? 'emAndamento'
-      : exame.idGrupoExame
-        ? 'agendado'
-        : 'solicitado';
+    const statusAtualizado = calculo.status;
+    const novaEtapaAtual = calculo.etapaAtual;
 
     await this.firestoreService.updateExame(exame.id, {
-      etapas: etapasAtualizadas,
-      etapaAtual: novaEtapaAtual,
-      status: statusAtualizado,
+      etapas: etapasComNotas,
     });
 
     const exameAtualizado: ExameTabela = {
@@ -3237,6 +3080,7 @@ export class ExamesComponent implements OnInit {
   // }
 
   fecharModalNota(): void {
+    this.tentativaEmEdicao = null;
     this.correcaoOptica = null;
     this.mostrarModalNota = false;
     this.notaForm.reset({
