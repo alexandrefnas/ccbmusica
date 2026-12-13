@@ -1,3 +1,4 @@
+import { projetarExameCalculado } from '../../../services/exame-resultado';
 import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { Component, ViewChild } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -120,6 +121,7 @@ export class SolicitacaoComponent {
   statusFiltro = 'TODOS';
   statusCategorias = 'TODOS';
   dadosTodos: any[] = [];
+  private examesParaValidacao: Exames[] = [];
   gruposExames: GrupoExames[] = [];
 
   camposColunas = [
@@ -484,13 +486,33 @@ export class SolicitacaoComponent {
 
       const idsAlunosPermitidos = alunosPermitidos.map((a) => a.id);
 
-      const dadosExames = exames
-        .filter((exame) => {
+      const gruposPorId = new Map(
+        grupos.map(g => [g.id, g]),
+      );
+
+      this.examesParaValidacao = exames.filter(
+        e => idsAlunosPermitidos.includes(e.idAluno),
+      );
+
+      const examesCalculados = this.examesParaValidacao.map(exame => {
+        const calculado = projetarExameCalculado(
+          exame,
+          gruposPorId.get(exame.idGrupoExame),
+        );
+
+        return {
+          exame: calculado ?? exame,
+          valido: calculado !== null,
+        };
+      });
+
+      const dadosExames = examesCalculados
+        .filter(({ exame }) => {
           const grupo = grupos.find((g) => g.id === exame.idGrupoExame);
           return idsAlunosPermitidos.includes(exame.idAluno) &&
             (exame.status === 'solicitado' || (!!grupo && grupo.concluido !== true));
         })
-        .map((exame) => {
+        .map(({ exame, valido }) => {
           const alunoFiltro = alunosPermitidos.find(
             (a) => a.id === exame.idAluno,
           );
@@ -500,7 +522,14 @@ export class SolicitacaoComponent {
             exame.etapaAtual,
           );
 
-          const statusEfetivo = exameEstaAusente(exame, grupos.find(g => g.id === exame.idGrupoExame)) ? 'ausente' : exame.status;
+          const statusEfetivo = !valido
+            ? 'indeterminado'
+            : exameEstaAusente(
+                exame,
+                gruposPorId.get(exame.idGrupoExame),
+              )
+              ? 'ausente'
+              : exame.status;
           return {
             ...exame,
             // dataAgendada: converterISOParaBR(
@@ -532,7 +561,9 @@ export class SolicitacaoComponent {
             //       ? 'REPROVADO'
             //       : avaliacaoGrupo?.nome || 'AGUARDANDO',
             etapaAtualLabel:
-              exame.status === 'aprovado'
+              !valido
+                ? 'CONFIGURAÇÃO INVÁLIDA'
+                : exame.status === 'aprovado'
                 ? 'CONCLUÍDO'
                 : exame.status === 'reprovado'
                   ? 'REPROVADO'
@@ -795,15 +826,36 @@ export class SolicitacaoComponent {
     tipoExame: string,
     categoriaExame: string,
   ): boolean {
-    return this.dadosTodos.some(
-      (exame) =>
-        exame.idAluno === idAluno &&
-        exame.tipoExame === tipoExame &&
-        exame.categoriaExame === categoriaExame &&
-        exame.status !== 'reprovado' &&
-        !exameEstaAusente(exame, this.gruposExames.find(g => g.id === exame.idGrupoExame)) &&
-        exame.id !== this.dadosParaEditar?.id,
+    const gruposPorId = new Map(
+      this.gruposExames.map(g => [g.id, g]),
     );
+
+    return this.examesParaValidacao.some(exame => {
+      if (
+        exame.idAluno !== idAluno ||
+        exame.tipoExame !== tipoExame ||
+        exame.categoriaExame !== categoriaExame ||
+        exame.id === this.dadosParaEditar?.id
+      ) {
+        return false;
+      }
+
+      const grupo = gruposPorId.get(exame.idGrupoExame);
+      const calculado = projetarExameCalculado(exame, grupo);
+
+      // Configuracao inconsistente: nao liberar duplicidade.
+      if (!calculado) return true;
+
+      if (calculado.status === 'aprovado') return true;
+      if (calculado.status === 'reprovado') return false;
+      if (calculado.status === 'solicitado') return true;
+
+      // Preserva o tratamento dos demais estados
+      // em grupos concluidos.
+      if (grupo?.concluido) return false;
+
+      return !exameEstaAusente(calculado, grupo);
+    });
   }
 
   onTipoExameChange(): void {
@@ -835,6 +887,7 @@ export class SolicitacaoComponent {
       reprovado: 'REPROVADO',
       cancelado: 'CANCELADO',
       ausente: 'AUSENTE',
+      indeterminado: 'INDETERMINADO',
     };
 
     return mapa[status] || status;

@@ -1,6 +1,16 @@
+import { projetarExameCalculado } from './exame-resultado';
 import type { Exames, GrupoExames } from './firestore.service';
 
 export function exameEstaAusente(exame: Exames, grupoSelecionado: GrupoExames | null | undefined): boolean {
+  const calculado = projetarExameCalculado(
+    exame,
+    grupoSelecionado,
+  );
+
+  if (!calculado) return false;
+
+  exame = calculado;
+
   const statusQuePodemVirarAusente = [
     'agendado',
     'emAndamento',
