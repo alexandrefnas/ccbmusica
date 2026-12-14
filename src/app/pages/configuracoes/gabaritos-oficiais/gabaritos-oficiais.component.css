@@ -6,6 +6,7 @@
 #barra-titulo__container h2 { font-weight: normal; color: grey; overflow-wrap: anywhere; }
 .button-container { display: flex; gap: 10px; flex-shrink: 0; }
 .button-container .buttons { align-items: center; white-space: nowrap; }
+.button-container .cartao-resposta { color: var(--cor-texto, #263238); background: var(--cor-card, #fff); text-decoration: none; box-sizing: border-box; height: auto; }
 /* Rolagem central, independente do cabecalho e do rodape. */
 .pagina-conteudo { flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; overflow-y: auto; overflow-x: hidden; padding: 10px 2px 12px; }
 .conteudo-interno { width: 100%; min-width: 0; }
@@ -65,7 +66,8 @@ button.cadastro-btn-primary { color: #fff; border: 1px solid var(--cor-topo-2, #
 @media (min-width: 768px) and (max-width: 992px) { .container__tela { padding: 0 20px 15px; } }
 @media (max-width: 767px) {
   .container__tela { padding: 0 10px 12px; }
-  #tela__barra-menu { margin-top: 10px; padding: 8px 4px; }
+  #tela__barra-menu { margin-top: 10px; padding: 8px 4px; flex-wrap: wrap; }
+  .button-container { flex-wrap: wrap; max-width: 100%; gap: 6px; }
   #barra-titulo__container h2 { font-size: 15px; }
   .cadastro-card__cabecalho { padding: 9px; gap: 8px; }
   .cadastro-card__icone { width: 34px; height: 34px; }
