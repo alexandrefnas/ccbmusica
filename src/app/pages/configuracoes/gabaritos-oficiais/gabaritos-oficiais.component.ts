@@ -151,8 +151,14 @@ export class GabaritosOficiaisComponent implements OnInit {
   }
   gabaritos: GabaritoOficial[] = [];
   private ordenarGabaritos(): void {
-    this.gabaritos.sort((a, b) => Number(b.ativo) - Number(a.ativo));
-  }
+  const prioridade = (g: GabaritoOficial): number =>
+    !g.ativo ? 2 : (g.abrangencia ?? 'global') === 'global' ? 0 : 1;
+
+  this.gabaritos.sort((a, b) =>
+    prioridade(a) - prioridade(b) ||
+    a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })
+  );
+}
   rascunho: Rascunho | null = null;
   leitorAberto = false;
   mensagem = '';
