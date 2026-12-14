@@ -16,6 +16,10 @@ h2,h3,p { margin: 0; }
 .listagem { border: 1px solid var(--cor-tabela-borda, #ccc); background: var(--cor-card, #fff); }
 .lista { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; border-bottom: 1px solid var(--cor-tabela-borda, #ccc); padding: 8px 12px; background: var(--cor-tabela-linha, #fff); }
 .lista:nth-child(even) { background: var(--cor-tabela-linha-alt, #f3f7fb); }
+.lista.inativo {
+  background: #fff0f0;
+  background: color-mix(in srgb, var(--cor-card, #fff) 88%, #d9534f);
+}
 .lista:last-child { border-bottom: 0; }
 .dados { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; font-size: 14px; }
 .dados small { color: var(--cor-texto-suave, #666); font-size: 12px; }

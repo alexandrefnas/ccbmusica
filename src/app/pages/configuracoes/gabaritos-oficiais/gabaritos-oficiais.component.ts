@@ -131,6 +131,7 @@ export class GabaritosOficiaisComponent implements OnInit {
     try {
       this.dadosEscopo = await this.escopo.carregar();
       this.gabaritos = await this.repositorio.listarGestao(this.dadosEscopo);
+      this.ordenarGabaritos();
       this.listaCarregada = true; this.mensagem = '';
     } catch (erro) {
       console.error('Falha ao consultar gabaritos:', erro);
@@ -149,6 +150,9 @@ export class GabaritosOficiaisComponent implements OnInit {
     this.mensagem = '';
   }
   gabaritos: GabaritoOficial[] = [];
+  private ordenarGabaritos(): void {
+    this.gabaritos.sort((a, b) => Number(b.ativo) - Number(a.ativo));
+  }
   rascunho: Rascunho | null = null;
   leitorAberto = false;
   mensagem = '';
@@ -217,6 +221,7 @@ export class GabaritosOficiaisComponent implements OnInit {
       const setor = this.escopo.setorAtivo;
       this.gabaritos = [...this.gabaritos.filter(g => g.id !== candidato.id), candidato]
         .filter(g => !setor || this.escopo.disponivelNoSetor(g, this.dadosEscopo, setor));
+      this.ordenarGabaritos();
       this.rascunho = null; this.originalFormulario = '';
       this.mensagem = candidato.consolidado ? 'Gabarito consolidado salvo.' : 'Rascunho salvo. Você pode editar as respostas antes de consolidar.';
     } catch (erro) {
@@ -231,6 +236,7 @@ export class GabaritosOficiaisComponent implements OnInit {
     try {
       await this.repositorio.salvar(atualizado, g);
       this.gabaritos = this.gabaritos.map(item => item.id === g.id ? atualizado : item);
+      this.ordenarGabaritos();
       this.acoesId = null; this.fecharQr(); this.mensagem = g.ativo ? 'Gabarito desativado.' : 'Gabarito reativado.';
     } catch (erro) {
       console.error('Falha ao alterar situação:', erro);
