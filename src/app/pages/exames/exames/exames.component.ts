@@ -476,13 +476,13 @@ export class ExamesComponent implements OnInit {
         item.status !== 'reprovado',
       callback: (item: ExameTabela) => this.cancelarExame(item),
     },
-    {
+        {
       label: '🗑️',
       descricao: 'Excluir Solicitação',
       detalhe: 'Excluir a solicitação após confirmação.',
       classe: 'acao-excluir',
       visivel: (item: ExameTabela) =>
-        this.liberaCriar && this.liberaDeletar && item.status === 'solicitado',
+        this.liberaCriar && this.liberaDeletar && this.podeExcluirExame(item),
       callback: (item: ExameTabela) => this.excluir(item),
     },
   ];
@@ -562,6 +562,17 @@ export class ExamesComponent implements OnInit {
     return (
       this.listaAlunos.find((a) => a.value === idAluno)?.label ||
       'ALUNO NÃO ENCONTRADO'
+    );
+  }
+
+  podeExcluirExame(item: ExameTabela): boolean {
+    const semNota = !item.etapas?.some(
+      (etapa) => etapa.nota != null || etapa.notaRecuperacao != null,
+    );
+
+    return (
+      // (item.status === 'solicitado' || item.status === 'agendado') && semNota
+      (item.status === 'solicitado' || item.status === 'cancelado' || item.status === 'agendado') && semNota
     );
   }
 
