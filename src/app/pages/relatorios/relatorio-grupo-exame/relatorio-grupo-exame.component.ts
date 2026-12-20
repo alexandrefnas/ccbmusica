@@ -40,6 +40,7 @@ type EtapaDetalhe = {
   nota?: number | null;
   resultado?: string;
   observacaoLancamento?: string;
+  observacaoRecuperacao?: string;
 };
 
 type AlunoDetalhe = {
@@ -127,6 +128,14 @@ export class RelatorioGrupoExameComponent implements OnInit {
     'cancelado',
   ];
 
+  // Usa os destaques ja disponiveis no componente compartilhado tcx-table.
+  // As cores se aplicam somente a tabela "Alunos e avaliacoes" deste relatorio.
+  destaquesAlunos: { condicao: (item: AlunoDetalhe) => boolean; estiloClasse: string }[] = [
+    { condicao: item => item.status === 'APROVADO', estiloClasse: 'linha-sucesso' },
+    { condicao: item => item.status === 'REPROVADO', estiloClasse: 'linha-vermelha' },
+    { condicao: item => item.status === 'RECUPERAÃ‡ÃƒO', estiloClasse: 'linha-recuperacao' },
+    { condicao: item => item.status === 'EM ANDAMENTO', estiloClasse: 'linha-andamento' },
+  ];
   colunasAlunos = [
     'nomeAluno',
     'categoriaExameLabel',
@@ -591,16 +600,25 @@ contarResumo(exames: Exames[]): Resumo {
       })
       .join(' | ');
 
-    const observacoes = etapas
-      .filter((etapa) => etapa.observacaoLancamento?.trim())
-      .map((etapa, indice) => {
-        const nomeEtapa =
-          etapa.nome?.trim() ||
-          (etapa.ordem ? `Etapa ${etapa.ordem}` : `Etapa ${indice + 1}`);
+    // Exibir todas as observacoes persistidas, sem alterar os dados originais.
+    const observacoes: string[] = [];
+    const adicionarObservacao = (origem: string, texto?: string | null): void => {
+      const valor = texto?.trim();
+      if (valor) observacoes.push(`${origem}: ${valor}`);
+    };
 
-        return `${nomeEtapa}: ${etapa.observacaoLancamento!.trim()}`;
-      })
-      .join(' | ');
+    adicionarObservacao('Solicitação', exame.observacao);
+
+    etapas.forEach((etapa, indice) => {
+      const nomeEtapa =
+        etapa.nome?.trim() ||
+        (etapa.ordem ? `Etapa ${etapa.ordem}` : `Etapa ${indice + 1}`);
+
+      adicionarObservacao(nomeEtapa, etapa.observacaoLancamento);
+      adicionarObservacao(`${nomeEtapa} (recuperação)`, etapa.observacaoRecuperacao);
+    });
+
+    adicionarObservacao('Cancelamento', exame.motivoCancelamento);
 
     return {
       idAluno: exame.idAluno,
@@ -617,7 +635,7 @@ contarResumo(exames: Exames[]): Resumo {
       status: this.exameEstaAusente(exame)
         ? 'AUSENTE'
         : this.formatarStatusExame(exame.status),
-      observacoes: observacoes || '',
+      observacoes: observacoes.join(' | '),
     };
   }
 
@@ -632,6 +650,7 @@ contarResumo(exames: Exames[]): Resumo {
           nota?: number | null;
           resultado?: string;
           observacaoLancamento?: string;
+          observacaoRecuperacao?: string;
 
           avaliacao?: Array<{
             nome?: string;
@@ -639,6 +658,7 @@ contarResumo(exames: Exames[]): Resumo {
             nota?: number | null;
             resultado?: string;
             observacaoLancamento?: string;
+            observacaoRecuperacao?: string;
           }>;
         }>;
       }>;
@@ -671,6 +691,7 @@ contarResumo(exames: Exames[]): Resumo {
               resultado: avaliacao.resultado ?? '',
 
               observacaoLancamento: avaliacao.observacaoLancamento ?? '',
+              observacaoRecuperacao: avaliacao.observacaoRecuperacao ?? '',
             }),
           );
         }
@@ -682,6 +703,7 @@ contarResumo(exames: Exames[]): Resumo {
             nota: etapa.nota ?? null,
             resultado: etapa.resultado ?? '',
             observacaoLancamento: etapa.observacaoLancamento ?? '',
+            observacaoRecuperacao: etapa.observacaoRecuperacao ?? '',
           },
         ];
       }),
@@ -1568,21 +1590,25 @@ contarResumo(exames: Exames[]): Resumo {
         rowPageBreak: 'avoid',
 
         didParseCell: (data) => {
-          if (data.section === 'body' && data.column.index === 3) {
-            const status = String(data.cell.raw || '');
+          if (data.section === 'body') {
+            const linha = alunosTabela[data.row.index];
+            const status = String(linha?.[3] ?? '').trim();
 
             if (status === 'APROVADO') {
+              data.cell.styles.fillColor = [230, 255, 234];
               data.cell.styles.textColor = [46, 125, 50];
               data.cell.styles.fontStyle = 'bold';
             }
 
             if (status === 'REPROVADO') {
+              data.cell.styles.fillColor = [255, 221, 221];
               data.cell.styles.textColor = [179, 58, 58];
               data.cell.styles.fontStyle = 'bold';
             }
 
             if (status === 'RECUPERAÇÃO') {
-              data.cell.styles.textColor = [190, 120, 20];
+              data.cell.styles.fillColor = [255, 243, 205];
+              data.cell.styles.textColor = [138, 109, 59];
               data.cell.styles.fontStyle = 'bold';
             }
 
@@ -1592,6 +1618,7 @@ contarResumo(exames: Exames[]): Resumo {
             }
 
             if (status === 'EM ANDAMENTO') {
+              data.cell.styles.fillColor = [227, 242, 253];
               data.cell.styles.textColor = [30, 100, 170];
               data.cell.styles.fontStyle = 'bold';
             }

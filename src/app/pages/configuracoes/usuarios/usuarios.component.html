@@ -261,10 +261,10 @@
             [formGroupName]="modulo"
           >
             <div class="modulo-nome">
-              {{ modulo === 'relatorioGabaritos' ? 'Desempenho por gabarito' : (modulo | titlecase) }}
+              {{ modulo === 'relatorioGabaritos' ? 'Desempenho por gabarito' : (modulo === 'historicoAluno' ? 'Histórico do aluno' : (modulo | titlecase)) }}
             </div>
 
-            <div class="permissoes">
+            <div class="permissoes" [class.permissoes--somente-leitura]="modulo === 'relatorioGabaritos' || modulo === 'historicoAluno'">
               <label class="switch">
                 <input type="checkbox" formControlName="read" />
 
@@ -272,21 +272,21 @@
                 <span class="label">Ler</span>
               </label>
 
-              <label class="switch">
+              <label class="switch" *ngIf="modulo !== 'historicoAluno'">
                 <input type="checkbox" formControlName="create" />
 
                 <span class="slider"></span>
                 <span class="label">Criar</span>
               </label>
 
-              <label class="switch">
+              <label class="switch" *ngIf="modulo !== 'historicoAluno'">
                 <input type="checkbox" formControlName="update" />
 
                 <span class="slider"></span>
                 <span class="label">Editar</span>
               </label>
 
-              <label class="switch">
+              <label class="switch" *ngIf="modulo !== 'historicoAluno'">
                 <input type="checkbox" formControlName="delete" />
 
                 <span class="slider"></span>
@@ -400,7 +400,7 @@
             {{ modulo | titlecase }}
           </div>
 
-          <div class="permissoes">
+          <div class="permissoes" [class.permissoes--somente-leitura]="modulo === 'relatorioGabaritos' || modulo === 'historicoAluno'">
             <!-- READ --
             <label class="switch">
               <input type="checkbox" formControlName="read" />

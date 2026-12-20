@@ -1,4 +1,5 @@
 {
+  "firestore": { "rules": "firestore.multissetores.rules" },
   "functions": [
     {
       "source": "functions",

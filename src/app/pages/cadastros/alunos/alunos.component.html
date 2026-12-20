@@ -95,7 +95,7 @@
           [colunas]="camposColunas"
           [colunasLabels]="tituloColunas"
           [dados]="dadosPaginados"
-          [mostrarAcoes]="liberaEditar || liberaDeletar"
+          [mostrarAcoes]="liberaEditar || liberaDeletar || liberaHistorico"
           [acoesTabela]="acoes"
           [acoesEmModal]="true"
           tituloModalAcoes="Ações do aluno"
@@ -108,13 +108,16 @@
 
       <ng-container *ngIf="modoHistorico && liberaHistorico">
         <div *ngIf="historicoAluno.length === 0" class="historico-vazio">
-          Nenhum teste finalizado encontrado para este aluno.
+          Nenhuma avaliação com nota ou observação encontrada para este aluno.
         </div>
 
         <tcx-table
           [colunas]="camposColunasHistorico"
           [colunasLabels]="tituloColunasHistoricos"
           [dados]="historicoAluno"
+          [colunaObservacoesHistorico]="'resultadoLabel'"
+          (abrirObservacoesHistorico)="abrirModalObservacoesHistorico($event)"
+          [destacarLinhas]="regrasDestaqueHistorico"
           [tamanhosColunas]="tamanhoColunasHistorico"
           [alinhamentosColunasTitulo]="alinhamentoColunaTituloHistorico"
           [alinhamentosColunas]="alinhamentoColunaHistorico"
@@ -291,3 +294,24 @@
     </div>
   }
 </div>
+
+<!-- A consulta de anotacoes e somente leitura. Não amplia a tabela. -->
+<tcx-modal
+  [visible]="!!observacoesHistoricoSelecionadas"
+  title="Observações da avaliação"
+  (onClose)="fecharObservacoesHistorico()"
+>
+  <div class="historico-observacoes-modal" *ngIf="observacoesHistoricoSelecionadas as linha">
+    <div class="historico-observacoes-identificacao">
+      <strong>{{ alunoHistoricoSelecionado?.nomeAluno }}</strong>
+      <span>{{ linha.grupoExameLabel }} — {{ linha.etapaLabel }}</span>
+    </div>
+    <section *ngFor="let observacao of linha.observacoesHistorico" class="historico-observacoes-bloco">
+      <h4>{{ observacao.titulo }}</h4>
+      <p>{{ observacao.texto }}</p>
+    </section>
+    <div class="historico-observacoes-acoes">
+      <button type="button" class="buttons" (click)="fecharObservacoesHistorico()">Fechar</button>
+    </div>
+  </div>
+</tcx-modal>

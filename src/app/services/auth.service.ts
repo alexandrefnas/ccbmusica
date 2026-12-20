@@ -72,6 +72,7 @@ export interface Acessos {
   logs: PermissoesCRUD;
   gabaritos?: PermissoesCRUD;
   relatorioGabaritos?: PermissoesCRUD;
+  historicoAluno?: PermissoesCRUD;
 }
 
 export interface Usuarios {
@@ -247,6 +248,8 @@ export class AuthService {
 
     // Gabaritos exige CRUD explícito, inclusive para gestores.
     if (tabela === 'relatorioGabaritos') return tipo === 'read' && usuario.acessos?.relatorioGabaritos?.read === true;
+    // Historico: somente leitura, sem herdar exames.read ou acesso global.
+    if (tabela === 'historicoAluno') return tipo === 'read' && usuario.acessos?.historicoAluno?.read === true;
     if (tabela === 'gabaritos') return usuario.acessos?.gabaritos?.[tipo] === true && (tipo === 'read' || usuario.acessos?.gabaritos?.read === true);
     if (this.globalAutorizado) return true;
     if (usuario.acessos?.[tabela]?.[tipo] !== true) return false;
@@ -302,6 +305,9 @@ export class AuthService {
         else delete acessos.gabaritos;
         if (antes['acessos']?.relatorioGabaritos !== undefined) acessos.relatorioGabaritos = antes['acessos'].relatorioGabaritos;
         else delete acessos.relatorioGabaritos;
+        // Outros fluxos de atualizacao nao podem sobrescrever a nova autorizacao.
+        if (antes['acessos']?.historicoAluno !== undefined) acessos.historicoAluno = antes['acessos'].historicoAluno;
+        else delete acessos.historicoAluno;
         tx.update(ref, { perfil: dados.perfil, idSetor: dados.idSetor || '', idComum: dados.idComum || '', acessos });
         return;
       }

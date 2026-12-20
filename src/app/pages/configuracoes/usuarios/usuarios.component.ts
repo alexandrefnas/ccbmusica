@@ -86,6 +86,7 @@ export class UsuariosComponent implements OnInit {
     'grupoExames',
     'solicitacoes',
     'exames',
+    'historicoAluno',
     'igrejas',
     'instrumentos',
     'criterios',
@@ -292,6 +293,9 @@ export class UsuariosComponent implements OnInit {
     // Relatório consultivo: não há gravação, edição ou exclusão de estatísticas.
     const relatorio = grupo.get('relatorioGabaritos');
     for (const tipo of ['create','update','delete']) relatorio?.get(tipo)?.disable({ emitEvent: false });
+    // Historico do Aluno e consultivo: somente a opcao Ler e editavel.
+    const historico = grupo.get('historicoAluno');
+    for (const tipo of ['create','update','delete']) historico?.get(tipo)?.disable({ emitEvent: false });
   }
 
   // ngOnInit(): void {
@@ -355,6 +359,8 @@ export class UsuariosComponent implements OnInit {
 
         delete acessosLimitados.gabaritos;
         delete acessosLimitados.relatorioGabaritos;
+        // Ao trocar perfil, preserve a escolha individual de Historico do Aluno.
+        delete acessosLimitados.historicoAluno;
         this.dadosForms.patchValue({
           acessos: acessosLimitados,
         });
@@ -725,7 +731,7 @@ export class UsuariosComponent implements OnInit {
       const valor = dados.acessos[modulo] as PermissoesCRUD;
       if (JSON.stringify(valor) === JSON.stringify(anterior.acessos[modulo])) continue;
       if ((!valor.read && (valor.create || valor.update || valor.delete)) ||
-          (modulo === 'relatorioGabaritos' && (valor.create || valor.update || valor.delete))) {
+          (['relatorioGabaritos', 'historicoAluno'].includes(modulo) && (valor.create || valor.update || valor.delete))) {
         this.alertService.aviso('Confira as permissões do módulo ' + modulo + '.'); return;
       }
       alterados[modulo] = valor;
@@ -811,6 +817,7 @@ export class UsuariosComponent implements OnInit {
       acessos: this.fb.group({
         gabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         relatorioGabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
+        historicoAluno: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         candidatos: this.fb.group({
           read: [false],
           create: [false],

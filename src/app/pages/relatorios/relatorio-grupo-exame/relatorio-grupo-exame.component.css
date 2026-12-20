@@ -665,3 +665,23 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* CCB RELATORIO GRUPO: CORES DE RESULTADO
+ * Colunas: nivel/faixa, total, andamento, aprovados, recuperacao, reprovados, cancelados.
+ * Escopo limitado aos resumos desse relatorio; nao modifica a tabela compartilhada.
+ */
+:host ::ng-deep tcx-table.cores-resultado-grupo .tabela tbody tr td:nth-child(4) {
+  background-color: #e6ffea !important;
+  color: #2e7d32 !important;
+  font-weight: 600;
+}
+:host ::ng-deep tcx-table.cores-resultado-grupo .tabela tbody tr td:nth-child(5) {
+  background-color: #fff3cd !important;
+  color: #8a6d3b !important;
+  font-weight: 600;
+}
+:host ::ng-deep tcx-table.cores-resultado-grupo .tabela tbody tr td:nth-child(6) {
+  background-color: #ffdddd !important;
+  color: #b33a3a !important;
+  font-weight: 600;
+}

@@ -1,4 +1,4 @@
-import { calcularResultadoExame, calcularResultadoEtapa, projetarExameCalculado } from '../../../services/exame-resultado';
+import { calcularResultadoExame, calcularResultadoEtapa, projetarExameCalculado, calcularAproveitamentoFicha, converterAproveitamentoEmNota } from '../../../services/exame-resultado';
 import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
@@ -439,7 +439,15 @@ export class ExamesComponent implements OnInit {
         this.podeLancarNota(item) && item.etapaAtualLabel === 'PARTE PRÁTICA',
       callback: (item: ExameTabela) => this.abrirFichaAvaliacao(item),
     },
-{
+    {
+      label: '✏️',
+      descricao: 'Editar avaliação prática',
+      detalhe: 'Corrigir lições e critérios registrados na ficha.',
+      classe: 'acao-editar',
+      visivel: (item: ExameTabela) => this.podeEditarFichaAvaliacao(item),
+      callback: (item: ExameTabela) => void this.editarFichaAvaliacao(item),
+    },
+    {
       label: '🔄',
       descricao: 'Alterar Nota',
       detalhe: 'Alterar uma nota já registrada.',
@@ -449,8 +457,9 @@ export class ExamesComponent implements OnInit {
         this.liberaEditar &&
         item.status !== 'cancelado' &&
         item.status !== 'solicitado' &&
-        !!item.etapas?.some(
-          (etapa) => etapa.nota !== null || etapa.notaRecuperacao !== null,
+        !!item.etapas?.some((etapa) =>
+          (!etapa.licoesAvaliadas?.length && etapa.nota != null) ||
+          etapa.notaRecuperacao != null,
         ),
       callback: (item: ExameTabela) => this.alterarNota(item),
     },
@@ -1042,6 +1051,10 @@ export class ExamesComponent implements OnInit {
       takeUntilDestroyed(this.destroy),
     ).subscribe(([exames, alunos, igrejas, grupos]) => {
       this.gruposExames = grupos;
+      if (this.modoFichaAvaliacao && this.exameSelecionado) {
+        // Alteracoes no grupo vindas do Firestore atualizam a previa.
+        this.calcularNotaFicha();
+      }
       if (!this.permissao('read')) {
         this.limparDadosConsulta();
         return;
@@ -1428,6 +1441,7 @@ export class ExamesComponent implements OnInit {
       idCriterio: criterio.id!,
       nomeCriterio: criterio.nomeCriterio,
       nota: null,
+      naoAvaliado: false,
     }));
   }
 
@@ -1947,101 +1961,46 @@ export class ExamesComponent implements OnInit {
   // }
 
   calcularNotaFicha(): void {
-    let somaGeral = 0;
-    let quantidadeNotas = 0;
-
-    this.licoesAvaliadas.forEach((licao) => {
-      const notasPreenchidas = licao.criterios
-        .map((criterio) => criterio.nota)
-        .filter(
-          (nota): nota is number =>
-            nota !== null && nota !== undefined && !isNaN(Number(nota)),
-        );
-
-      licao.somaPontos = notasPreenchidas.reduce(
-        (total, nota) => total + Number(nota),
-        0,
-      );
-
-      /*
-       * Média da lição continua na escala de 0 a 10.
-       */
-      licao.pontuacaoFinal = notasPreenchidas.length
-        ? licao.somaPontos / notasPreenchidas.length
-        : 0;
-
-      somaGeral += licao.somaPontos;
-      quantidadeNotas += notasPreenchidas.length;
+    const exame = this.exameSelecionado;
+    const grupo = this.gruposExames.find(g => g.id === exame?.idGrupoExame);
+    const config = exame ? this.buscarAvaliacaoDoGrupo(exame, this.etapaSelecionada?.ordem) : null;
+    this.configEtapaSelecionada = config;
+    this.somaPontosFicha = '';
+    this.pontuacaoFinalFicha = '';
+    this.resultadoFicha = '';
+    this.licoesAvaliadas.forEach(licao => {
+      licao.somaPontos = 0;
+      licao.pontuacaoFinal = 0;
     });
 
-    const notaMaxima = Number(this.configEtapaSelecionada?.notaMaxima ?? 0);
-
-
-
-    /*
-     * Média bruta dos critérios na escala de 0 a 10.
-     */
-    const mediaCriterios = quantidadeNotas ? somaGeral / quantidadeNotas : 0;
-
-    /*
-     * Converte proporcionalmente a média de 0–10
-     * para a escala configurada da etapa.
-     *
-     * Exemplo:
-     * média 10 e nota máxima 25 = 25
-     * média 8 e nota máxima 25 = 20
-     */
-    const notaFinal =
-      quantidadeNotas && notaMaxima > 0
-        ? (mediaCriterios / 10) * notaMaxima
-        : 0;
-
-    const notaFinalArredondada = Number(notaFinal.toFixed(2));
-
-    this.somaPontosFicha = quantidadeNotas ? String(somaGeral) : '';
-
-    this.pontuacaoFinalFicha = quantidadeNotas
-      ? notaFinalArredondada.toFixed(2).replace('.', ',')
-      : '';
-
-    const configResultado = this.configEtapaSelecionada;
-
-    this.resultadoFicha = '';
-
-    if (quantidadeNotas && configResultado) {
-      try {
-        const resultado = calcularResultadoEtapa(
-          notaFinalArredondada,
-          null,
-          configResultado,
-        );
-
-        this.resultadoFicha =
-          resultado === 'aprovado' ? 'Aprovado' :
-          resultado === 'recuperacao' ? 'Recuperação' :
-          resultado === 'reprovado' ? 'Reprovado' : '';
-      } catch {
-        this.resultadoFicha = '';
-      }
+    const avaliacao = calcularAproveitamentoFicha(
+      this.licoesAvaliadas, grupo?.criteriosSelecionados ?? [],
+    );
+    if (!avaliacao.valido || avaliacao.percentual == null || !config) {
+      this.notaForm.patchValue({ nota: '' }, { emitEvent: false });
+      return;
     }
 
-    this.notaForm.patchValue(
-      {
-        nota: quantidadeNotas ? notaFinalArredondada : '',
-      },
-      {
-        emitEvent: false,
-      },
-    );
+    avaliacao.licoes.forEach((resumo, indice) => {
+      this.licoesAvaliadas[indice].somaPontos = resumo.somaPontos;
+      this.licoesAvaliadas[indice].pontuacaoFinal = resumo.media;
+    });
 
-    // console.log('Quantidade de notas:', quantidadeNotas);
-    // console.log('Soma dos critérios:', somaGeral);
-    // console.log('Média dos critérios (0 a 10):', mediaCriterios);
-    // console.log('Nota máxima da etapa:', notaMaxima);
-    // console.log('Nota mínima da etapa:', notaMinima);
-    // console.log('Nota final convertida:', notaFinalArredondada);
+    try {
+      const notaFinal = converterAproveitamentoEmNota(
+        avaliacao.percentual, Number(config.notaMaxima),
+      );
+      const resultado = calcularResultadoEtapa(notaFinal, null, config);
+      this.somaPontosFicha = String(avaliacao.licoes.reduce((s, l) => s + l.somaPontos, 0));
+      this.pontuacaoFinalFicha = notaFinal.toFixed(2).replace('.', ',');
+      this.resultadoFicha = resultado === 'aprovado' ? 'Aprovado' :
+        resultado === 'recuperacao' ? 'Recuperação' :
+        resultado === 'reprovado' ? 'Reprovado' : '';
+      this.notaForm.patchValue({ nota: notaFinal }, { emitEvent: false });
+    } catch {
+      this.notaForm.patchValue({ nota: '' }, { emitEvent: false });
+    }
   }
-
   // async salvarNota(): Promise<void> {
   //   if (!this.exameSelecionado || !this.etapaSelecionada) {
   //     return;
@@ -2212,6 +2171,10 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
+    if (this.modoFichaAvaliacao) {
+      this.calcularNotaFicha();
+      if (!this.validarLicoesAvaliadas()) return;
+    }
     const valorNota = this.notaForm.value.nota;
 
     if (valorNota === null || valorNota === undefined || valorNota === '') {
@@ -2280,17 +2243,21 @@ export class ExamesComponent implements OnInit {
       observacao = [observacao, registro].filter(Boolean).join(' | ');
     }
 
-    const emRecuperacao = this.tentativaEmEdicao !== null
-      ? this.tentativaEmEdicao === 'recuperacao'
-      : this.estaEmRecuperacao(exame, etapa);
+    const emRecuperacao = !this.modoFichaAvaliacao && (
+      this.tentativaEmEdicao !== null
+        ? this.tentativaEmEdicao === 'recuperacao'
+        : this.estaEmRecuperacao(exame, etapa)
+    );
 
     const nomeAluno = this.getNomeAluno(exame.idAluno);
 
-    const descricaoLancamento = emRecuperacao ? 'nota da recuperação' : 'nota';
+    const descricaoLancamento = this.modoFichaAvaliacao
+      ? (this.etapaSelecionada?.licoesAvaliadas?.length
+          ? 'alteração da avaliação prática'
+          : 'avaliação prática')
+      : emRecuperacao ? 'nota da recuperação' : 'nota';
 
-    if (this.modoFichaAvaliacao && !this.validarLicoesAvaliadas()) {
-      return;
-    }
+    // A ficha ja foi validada pelo modulo central acima.
 
     const mensagem =
       `Deseja realmente salvar a ${descricaoLancamento} ` +
@@ -2328,12 +2295,11 @@ export class ExamesComponent implements OnInit {
       return this.licoesAvaliadas.map((licao) => ({
         id: licao.id,
         nomeLicao: upper(licao.nomeLicao),
-        somaPontos: licao.somaPontos,
-        pontuacaoFinal: Number(licao.pontuacaoFinal.toFixed(2)),
         criterios: licao.criterios.map((criterio) => ({
           idCriterio: criterio.idCriterio,
           nomeCriterio: criterio.nomeCriterio,
-          nota: criterio.nota,
+          nota: criterio.naoAvaliado ? null : criterio.nota,
+          naoAvaliado: criterio.naoAvaliado === true,
         })),
       }));
     };
@@ -2356,7 +2322,7 @@ export class ExamesComponent implements OnInit {
 
       return {
         ...e,
-        nota,
+        nota: this.modoFichaAvaliacao ? null : nota,
         dataLancamento: formatarDataString(new Date()),
         professorLancamento,
         observacaoLancamento: observacao,
@@ -2442,51 +2408,14 @@ export class ExamesComponent implements OnInit {
   }
 
   private validarLicoesAvaliadas(): boolean {
-    if (!this.licoesAvaliadas.length) {
-      this.snackBar.open('Adicione pelo menos uma lição.', 'Fechar', {
-        duration: 3000,
-      });
-
-      return false;
-    }
-
-    const possuiLicaoSemNome = this.licoesAvaliadas.some(
-      (licao) => !licao.nomeLicao?.trim(),
+    const grupo = this.gruposExames.find(g => g.id === this.exameSelecionado?.idGrupoExame);
+    const avaliacao = calcularAproveitamentoFicha(
+      this.licoesAvaliadas, grupo?.criteriosSelecionados ?? [],
     );
-
-    if (possuiLicaoSemNome) {
-      this.snackBar.open(
-        'Informe o nome de todas as lições avaliadas.',
-        'Fechar',
-        {
-          duration: 4000,
-        },
-      );
-
-      return false;
-    }
-
-    const possuiCriterioSemNota = this.licoesAvaliadas.some((licao) =>
-      licao.criterios.some(
-        (criterio) => criterio.nota === null || criterio.nota === undefined,
-      ),
-    );
-
-    if (possuiCriterioSemNota) {
-      this.snackBar.open(
-        'Avalie todos os critérios de todas as lições.',
-        'Fechar',
-        {
-          duration: 4000,
-        },
-      );
-
-      return false;
-    }
-
-    return true;
+    if (avaliacao.valido) return true;
+    this.snackBar.open(avaliacao.motivo || 'Ficha de avaliacao incompleta.', 'Fechar', { duration: 4000 });
+    return false;
   }
-
   cancelarExame(exame: Exames): void {
     // console.log('CLICOU CANCELAR', exame);
 
@@ -2795,6 +2724,32 @@ export class ExamesComponent implements OnInit {
       );
   }
 
+  podeEditarFichaAvaliacao(exame: ExameTabela): boolean {
+    if (!this.liberaEditar || !exame.id ||
+        exame.status === 'solicitado' || exame.status === 'cancelado' ||
+        exame.statusEfetivo === 'indeterminado') {
+      return false;
+    }
+    return (exame.etapas ?? []).some(etapa =>
+      !!etapa.licoesAvaliadas?.length &&
+      this.buscarAvaliacaoDoGrupo(exame, etapa.ordem)?.nome === 'PARTE PRÁTICA',
+    );
+  }
+
+  async editarFichaAvaliacao(exame: ExameTabela): Promise<void> {
+    if (!this.podeEditarFichaAvaliacao(exame)) {
+      this.snackBar.open('Esta ficha não está disponível para edição.', 'Fechar', { duration: 4000 });
+      return;
+    }
+    const etapa = [...(exame.etapas ?? [])]
+      .sort((a, b) => b.ordem - a.ordem)
+      .find(e => !!e.licoesAvaliadas?.length &&
+        this.buscarAvaliacaoDoGrupo(exame, e.ordem)?.nome === 'PARTE PRÁTICA');
+    if (!etapa) return;
+    // Reabre a propria ficha, com copia das avaliacoes existentes.
+    // Permite editar mesmo se o resultado atual for aprovado/reprovado.
+    await this.abrirFichaAvaliacao({ ...exame, etapaAtual: etapa.ordem });
+  }
   alterarNota(exame: ExameTabela): void {
     this.tentativaEmEdicao = null;
     this.correcaoOptica = null;
@@ -2808,7 +2763,10 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
-    const ultimaEtapaLancada = this.obterUltimaEtapaComNota(exame);
+    const ultimaEtapaLancada = [...(exame.etapas ?? [])]
+      .filter(etapa => !etapa.licoesAvaliadas?.length &&
+        (etapa.nota != null || etapa.notaRecuperacao != null))
+      .sort((a, b) => b.ordem - a.ordem)[0];
 
     if (!ultimaEtapaLancada) {
       this.snackBar.open('Nenhuma nota lançada para alterar.', 'Fechar', {
@@ -2816,6 +2774,7 @@ export class ExamesComponent implements OnInit {
       });
       return;
     }
+
 
 
 

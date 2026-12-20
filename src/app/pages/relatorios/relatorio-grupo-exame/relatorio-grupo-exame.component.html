@@ -437,7 +437,7 @@
       <div class="bloco-relatorio">
         <div class="dashboard-subtitulo maiusculo">Resultado por nível</div>
         <div style="border-radius: 8px; overflow: hidden">
-          <tcx-table
+          <tcx-table class="cores-resultado-grupo"
             [colunas]="colunasNivel"
             [colunasLabels]="labels"
             [dados]="resumoPorNivel"
@@ -454,7 +454,7 @@
           Resultado por faixa de idade
         </div>
         <div style="border-radius: 8px; overflow: hidden">
-          <tcx-table
+          <tcx-table class="cores-resultado-grupo"
             [colunas]="colunasFaixaEtaria"
             [colunasLabels]="labels"
             [dados]="resumoPorFaixaEtaria"
@@ -538,7 +538,7 @@
               <div class="accordion-secao">
                 <h4>Resultado por nível</h4>
 
-                <tcx-table
+                <tcx-table class="cores-resultado-grupo"
                   [colunas]="colunasNivel"
                   [colunasLabels]="labels"
                   [dados]="igreja.niveis"
@@ -556,6 +556,7 @@
                   [colunas]="colunasAlunos"
                   [colunasLabels]="labels"
                   [dados]="igreja.alunos"
+                  [destacarLinhas]="destaquesAlunos"
                   [tamanhosColunas]="tamanhosAlunos"
                   [alinhamentosColunasTitulo]="alinhamentoTitulo"
                   [alinhamentosColunas]="alinhamentoColuna"

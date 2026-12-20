@@ -996,3 +996,34 @@
   }
 
 }
+.permissoes--somente-leitura {
+  justify-content: flex-start !important;
+  gap: 18px;
+}
+
+/* CCBMUSICA: ALINHAMENTO FIXO DE PERMISSOES - HISTORICO */
+/* Mantem Ler, Criar, Editar e Excluir nas mesmas colunas.
+   Nos modulos apenas de leitura, Ler nao migra para a coluna Excluir. */
+@media (min-width: 577px) {
+  .modulo > .permissoes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    width: 360px;
+    max-width: 100%;
+    flex: 0 0 360px;
+    justify-items: start;
+    align-items: center;
+  }
+}
+@media (max-width: 576px) {
+  .modulo > .permissoes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    flex: 0 0 auto;
+    justify-items: center;
+    align-items: center;
+  }
+}

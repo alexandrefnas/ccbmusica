@@ -122,7 +122,7 @@
     <div class="container__ficha-avaliacao">
       <div id="tela__barra-menu">
         <div id="barra-titulo__container">
-          <h2 style="font-weight: normal; color: grey">Avaliação Prática</h2>
+          <h2 style="font-weight: normal; color: grey">{{ etapaSelecionada?.licoesAvaliadas?.length ? "Editar avaliação prática" : "Avaliação Prática" }}</h2>
         </div>
       </div>
       <form [formGroup]="notaForm" class="ficha-avaliacao">
@@ -314,6 +314,7 @@
                     >
                       {{ nota }}
                     </th>
+                    <th class="coluna-nota" title="Dispensa intencional do criterio">N/A</th>
                   </tr>
                 </thead>
 
@@ -345,10 +346,19 @@
                           [value]="nota"
                           [(ngModel)]="criterio.nota"
                           [ngModelOptions]="{ standalone: true }"
-                          (change)="calcularNotaFicha()"
+                          (change)="criterio.naoAvaliado = false; calcularNotaFicha()"
                         />
 
                         <span>{{ nota }}</span>
+                      </label>
+                    </td>
+                    <td class="celula-nota">
+                      <label class="opcao-nota" [class.opcao-nota--selecionada]="criterio.naoAvaliado === true" title="Criterio nao avaliado">
+                        <input type="radio"
+                          [name]="'criterio-' + licao.id + '-' + criterio.idCriterio"
+                          [checked]="criterio.naoAvaliado === true"
+                          (change)="criterio.nota = null; criterio.naoAvaliado = true; calcularNotaFicha()" />
+                        <span>N/A</span>
                       </label>
                     </td>
                   </tr>
@@ -590,7 +600,7 @@
                     {{ pontuacaoFinalFicha || "—" }}
                   </strong>
 
-                  <small> Média geral dos critérios </small>
+                  <small> Nota convertida conforme a pontuação máxima atual do grupo </small>
                 </div>
               </div>
 
@@ -656,7 +666,7 @@
       </div>
       <div class="form__button">
         <button class="buttons" type="button" (click)="salvarNota()">
-          Salvar
+          {{ etapaSelecionada?.licoesAvaliadas?.length ? 'Salvar alterações' : 'Salvar' }}
         </button>
       </div>
     </div>

@@ -69,14 +69,17 @@ export interface AvaliacaoCriterio {
   idCriterio: string;
   nomeCriterio: string;
   nota: number | null;
+  /** Dispensa explicita. Uma nota nula sem esta marca e pendencia. */
+  naoAvaliado?: boolean;
 }
 
 export interface LicaoAvaliada {
   id: string;
   nomeLicao: string;
   criterios: AvaliacaoCriterio[];
-  somaPontos: number;
-  pontuacaoFinal: number;
+  /** Campos usados somente na apresentacao (nao persistidos para fichas novas). */
+  somaPontos?: number;
+  pontuacaoFinal?: number;
 }
 
 export type StatusExame =
@@ -573,7 +576,23 @@ export class FirestoreService {
       ...campos,
       status: statusAdministrativo,
       ...(etapas !== undefined ? {
-        etapas: etapas.map(({ resultado: _resultado, ...etapa }) => etapa),
+        etapas: etapas.map(({ resultado: _resultado, ...etapa }) => {
+          if (!etapa.licoesAvaliadas?.length) return etapa;
+          return {
+            ...etapa,
+            // Ficha salva avaliacao; o motor calcula nota pela regra atual.
+            nota: null,
+            licoesAvaliadas: etapa.licoesAvaliadas.map(
+              ({ somaPontos: _soma, pontuacaoFinal: _media, ...licao }) => ({
+                ...licao,
+                criterios: licao.criterios.map(criterio => ({
+                  ...criterio,
+                  nota: criterio.naoAvaliado ? null : criterio.nota,
+                })),
+              }),
+            ),
+          };
+        }),
       } : {}),
     };
   }

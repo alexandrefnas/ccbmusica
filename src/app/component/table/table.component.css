@@ -239,3 +239,25 @@ tr.linha-selecionada:hover td {
 .tabela-acao-icone { flex: 0 0 28px; text-align: center; font-size: 18px; }
 .tabela-acao-excluir { color: #a52828; }
 .tabela-acoes-fechar { justify-self: end; min-height: 40px; padding: 8px 18px; border: 1px solid #d5dade; border-radius: 7px; background: #fff; color: #343a36; font: inherit; cursor: pointer; }
+/* Historico do Aluno: icone discreto na propria coluna Resultado. */
+.tabela-botao-observacoes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 8px;
+  padding: 5px 7px;
+  min-width: 30px;
+  min-height: 30px;
+  border: 1px solid #bad3ec;
+  border-radius: 7px;
+  background: #eef6ff;
+  color: #145b9b;
+  vertical-align: middle;
+  cursor: pointer;
+  font: inherit;
+}
+.tabela-botao-observacoes:hover,
+.tabela-botao-observacoes:focus-visible {
+  background: #dbeeff;
+  outline-offset: 2px;
+}

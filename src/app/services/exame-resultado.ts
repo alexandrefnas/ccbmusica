@@ -3,6 +3,7 @@ import type {
   GrupoExames,
   StatusExame,
   ResultadoEtapa,
+  LicaoAvaliada,
 } from './firestore.service';
 
 export interface ConfiguracaoEtapaExame {
@@ -20,6 +21,7 @@ export interface EtapaCalculada {
   ordem: number;
   resultado: ResultadoEtapa;
   notaConsiderada: number | null;
+  notaOriginal: number | null;
   percentual: number | null;
   configuracao: ConfiguracaoEtapaExame;
 }
@@ -32,6 +34,73 @@ export interface ResultadoExameCalculado {
   motivo?: string;
 }
 
+/**
+ * Avaliacao pratica: uma media por licao, depois media das licoes.
+ * Todos os criterios do grupo devem existir em cada licao. Uma dispensa
+ * intencional pode ser marcada como naoAvaliado; campo vazio e pendencia.
+ */
+export interface AproveitamentoFicha {
+  valido: boolean;
+  percentual: number | null;
+  licoes: Array<{ somaPontos: number; media: number; quantidadeAvaliada: number }>;
+  motivo?: string;
+}
+
+export function calcularAproveitamentoFicha(
+  licoes: readonly LicaoAvaliada[],
+  criteriosDoGrupo: readonly string[],
+): AproveitamentoFicha {
+  const invalida = (motivo: string): AproveitamentoFicha => ({
+    valido: false, percentual: null, licoes: [], motivo,
+  });
+
+  if (!criteriosDoGrupo?.length ||
+      new Set(criteriosDoGrupo).size !== criteriosDoGrupo.length) {
+    return invalida('Configure criterios validos no grupo de exame.');
+  }
+  if (!licoes?.length) return invalida('Adicione pelo menos uma licao.');
+
+  const ids = new Set(criteriosDoGrupo);
+  const resultados: AproveitamentoFicha['licoes'] = [];
+  for (const licao of licoes) {
+    if (!licao.nomeLicao?.trim()) return invalida('Informe o nome de cada licao.');
+    if (!Array.isArray(licao.criterios) || licao.criterios.length !== ids.size ||
+        new Set(licao.criterios.map(c => c.idCriterio)).size !== ids.size ||
+        licao.criterios.some(c => !ids.has(c.idCriterio))) {
+      return invalida('Os criterios da ficha diferem dos criterios vigentes do grupo.');
+    }
+
+    let soma = 0;
+    let quantidade = 0;
+    for (const criterio of licao.criterios) {
+      if (criterio.naoAvaliado === true) {
+        if (criterio.nota != null) {
+          return invalida('Um criterio marcado como nao avaliado nao pode ter nota.');
+        }
+        continue;
+      }
+      if (criterio.nota == null || !Number.isFinite(Number(criterio.nota)) ||
+          Number(criterio.nota) < 0 || Number(criterio.nota) > 10) {
+        return invalida('Preencha os criterios ou marque explicitamente Nao avaliado.');
+      }
+      soma += Number(criterio.nota);
+      quantidade++;
+    }
+    if (!quantidade) return invalida('Cada licao precisa de pelo menos um criterio avaliado.');
+    resultados.push({ somaPontos: soma, media: soma / quantidade, quantidadeAvaliada: quantidade });
+  }
+
+  const mediaLicoes = resultados.reduce((soma, licao) => soma + licao.media, 0) / resultados.length;
+  return { valido: true, percentual: mediaLicoes * 10, licoes: resultados };
+}
+
+export function converterAproveitamentoEmNota(percentual: number, notaMaxima: number): number {
+  if (!Number.isFinite(percentual) || percentual < 0 || percentual > 100 ||
+      !Number.isFinite(notaMaxima) || notaMaxima <= 0) {
+    throw new Error('Percentual ou nota maxima invalida.');
+  }
+  return Number(((percentual / 100) * notaMaxima).toFixed(2));
+}
 function numeroValido(valor: unknown): valor is number {
   return typeof valor === 'number' &&
     Number.isFinite(valor) &&
@@ -109,7 +178,9 @@ export function calcularResultadoEtapa(
 
   if (
     (nota != null && !numeroValido(nota)) ||
-    (notaRecuperacao != null && !numeroValido(notaRecuperacao))
+    (notaRecuperacao != null && !numeroValido(notaRecuperacao)) ||
+    (nota != null && nota > config.notaMaxima) ||
+    (notaRecuperacao != null && notaRecuperacao > config.notaMaxima)
   ) {
     throw new Error('Nota registrada invalida.');
   }
@@ -206,7 +277,7 @@ export function calcularResultadoExame(
   if (
     etapasRegistradas.some(
       e => !configuracoes.some(c => c.ordem === e.ordem) &&
-        (e.nota != null || e.notaRecuperacao != null),
+        (e.nota != null || e.notaRecuperacao != null || !!e.licoesAvaliadas?.length),
     )
   ) {
     return invalido(
@@ -228,7 +299,16 @@ export function calcularResultadoExame(
         e => e.ordem === config.ordem,
       );
 
-      const nota = registrada?.nota ?? null;
+      const temFicha = !!registrada?.licoesAvaliadas?.length;
+      const avaliacao = temFicha
+        ? calcularAproveitamentoFicha(registrada!.licoesAvaliadas!, grupo!.criteriosSelecionados ?? [])
+        : null;
+      if (avaliacao && (!avaliacao.valido || avaliacao.percentual == null)) {
+        throw new Error(avaliacao.motivo || 'Ficha invalida.');
+      }
+      const nota = avaliacao
+        ? converterAproveitamentoEmNota(avaliacao.percentual!, config.notaMaxima)
+        : registrada?.nota ?? null;
       const notaRecuperacao =
         registrada?.notaRecuperacao ?? null;
 
@@ -249,6 +329,7 @@ export function calcularResultadoExame(
         ordem: config.ordem,
         resultado,
         notaConsiderada,
+        notaOriginal: nota,
         percentual: notaConsiderada == null
           ? null
           : (notaConsiderada / config.notaMaxima) * 100,
@@ -357,6 +438,7 @@ export function projetarExameCalculado(
         professorLancamento: '',
         observacaoLancamento: '',
         ...registrada,
+        ...(registrada?.licoesAvaliadas?.length ? { nota: c.notaOriginal } : {}),
         resultado: c.resultado,
       };
     }),

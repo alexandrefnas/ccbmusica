@@ -11,7 +11,7 @@ import {
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { CommonModule } from '@angular/common';
 import { combineLatest } from 'rxjs';
-// import { ModalComponent } from '../../../modal/modal/modal.component';
+import { ModalComponent } from '../../../modal/modal/modal.component';
 // import { ButtonComponent } from '../../../component/button/button.component';
 import { TextComponent } from '../../../component/inputs/text/text.component';
 import { SelectComponent } from '../../../component/inputs/select/select.component';
@@ -49,6 +49,7 @@ import { AlertService } from '../../../services/alert.service';
     SelectComponent,
     DataComponent,
     TableComponent,
+    ModalComponent,
   ],
   templateUrl: './alunos.component.html',
   styleUrl: './alunos.component.css',
@@ -92,7 +93,10 @@ export class AlunosComponent implements OnInit {
   modoHistorico = false;
   alunoHistoricoSelecionado: Candidatos | null = null;
   historicoAluno: any[] = [];
-  liberaHistorico = false;
+  get liberaHistorico(): boolean {
+    return this.auth.temPermissao('historicoAluno', 'read');
+  }
+  observacoesHistoricoSelecionadas: any | null = null;
 
   listaIgreja: { value: string; label: string; idSetor: string }[] = [];
   listaSetor: { value: string; label: string }[] = [];
@@ -249,6 +253,13 @@ export class AlunosComponent implements OnInit {
     resultadoLabel: 'center',
   };
 
+  // Usa as classes do tcx-table: cor por resultado de cada etapa,
+  // independentemente do resultado final do exame completo.
+  regrasDestaqueHistorico = [
+    { condicao: (item: any) => item.resultadoLabel === 'APROVADO', estiloClasse: 'linha-sucesso' },
+    { condicao: (item: any) => item.resultadoLabel === 'REPROVADO', estiloClasse: 'linha-vermelha' },
+    { condicao: (item: any) => item.resultadoLabel === 'RECUPERAÇÃO', estiloClasse: 'linha-recuperacao' },
+  ];
   tamanhoColunasHistorico = {
     grupoExameLabel: { width: '12%', minWidth: '120px' },
     tipoExameLabel: { width: '10%', minWidth: '120px' },
@@ -351,7 +362,10 @@ export class AlunosComponent implements OnInit {
 
   ngOnInit(): void {
     const usuario = this.auth.usuario;
-    this.liberaHistorico = this.auth.temPermissao('exames', 'read');
+    // Permissao atualizada em tempo real; revogacao fecha a visualizacao aberta.
+    this.auth.usuarioLogado$.subscribe(() => {
+      if (this.modoHistorico && !this.liberaHistorico) this.fecharHistoricoAluno();
+    });
 
     this.firestoreService.getIgrejas().subscribe((lista: Igrejas[]) => {
 
@@ -630,6 +644,8 @@ export class AlunosComponent implements OnInit {
   // }
 
   abrirHistoricoAluno(aluno: Candidatos): void {
+    // Esconder o botao nao e a unica barreira: valida novamente ao executar.
+    if (!this.liberaHistorico || aluno.desativado || !this.auth.podeVerRegistro(aluno, 'candidatos')) return;
     this.alunoHistoricoSelecionado = aluno;
     this.modoHistorico = true;
 
@@ -637,10 +653,10 @@ export class AlunosComponent implements OnInit {
       this.firestoreService.getExames(),
       this.firestoreService.getSemestres(),
     ]).subscribe(([exames, grupos]) => {
-      if (
-        !this.modoHistorico ||
-        this.alunoHistoricoSelecionado?.id !== aluno.id
-      ) {
+      if (!this.modoHistorico || this.alunoHistoricoSelecionado?.id !== aluno.id) return;
+      // Nao exibir dados quando o acesso e revogado durante uma consulta.
+      if (!this.liberaHistorico || !this.auth.podeVerRegistro(aluno, 'candidatos')) {
+        this.fecharHistoricoAluno();
         return;
       }
 
@@ -649,15 +665,13 @@ export class AlunosComponent implements OnInit {
       );
 
       this.historicoAluno = exames
-        .filter(e => e.idAluno === aluno.id)
+        .filter(e => e.idAluno === aluno.id && this.auth.temAcessoAoRegistro(e))
         .map(e => projetarExameCalculado(
           e,
           gruposPorId.get(e.idGrupoExame),
         ))
         .filter(e => e !== null)
-        .filter(e =>
-          ['aprovado', 'reprovado', 'cancelado'].includes(e.status),
-        )
+
         .flatMap((exame) => {
           const grupo = grupos.find((g) => g.id === exame.idGrupoExame);
 
@@ -671,7 +685,12 @@ export class AlunosComponent implements OnInit {
 
           return (exame.etapas || [])
             .filter((etapa: any) =>
-              ['aprovado', 'reprovado'].includes(etapa.resultado),
+              etapa.nota != null ||
+              etapa.notaRecuperacao != null ||
+              (Array.isArray(etapa.licoesAvaliadas) && etapa.licoesAvaliadas.length > 0) ||
+              ['aprovado', 'reprovado', 'recuperacao'].includes(etapa.resultado) ||
+              !!String(etapa.observacaoLancamento ?? '').trim() ||
+              !!String(etapa.observacaoRecuperacao ?? '').trim(),
             )
             .map((etapa: any) => {
               const avaliacaoGrupo = etapaGrupo?.avaliacao?.find(
@@ -715,6 +734,19 @@ export class AlunosComponent implements OnInit {
                   ? `${notaOriginal} (${percentual})`
                   : '-';
 
+              // Mantem cada anotacao em separado para a janela de consulta.
+              const observacoesHistorico: Array<{ titulo: string; texto: string }> = [];
+              const observacaoSolicitacao = String(exame.observacao ?? '').trim();
+              const observacaoLancamento = String(etapa.observacaoLancamento ?? '').trim();
+              const observacaoRecuperacao = String(etapa.observacaoRecuperacao ?? '').trim();
+              const motivoCancelamento = exame.status === 'cancelado'
+                ? String(exame.motivoCancelamento ?? '').trim()
+                : '';
+              if (observacaoSolicitacao) observacoesHistorico.push({ titulo: 'Solicitação', texto: observacaoSolicitacao });
+              if (observacaoLancamento) observacoesHistorico.push({ titulo: 'Lançamento da etapa', texto: observacaoLancamento });
+              if (observacaoRecuperacao) observacoesHistorico.push({ titulo: 'Recuperação', texto: observacaoRecuperacao });
+              if (motivoCancelamento) observacoesHistorico.push({ titulo: 'Cancelamento', texto: motivoCancelamento });
+
               const dataConsiderada = possuiNotaRecuperacao
                 ? etapa.dataRecuperacao ||
                   avaliacaoGrupo?.dataRecuperacao ||
@@ -755,14 +787,29 @@ export class AlunosComponent implements OnInit {
                   : etapa.professorLancamento || '-',
 
                 resultadoLabel:
-                  etapa.resultado === 'aprovado' ? 'APROVADO' : 'REPROVADO',
+                  etapa.resultado === 'aprovado' ? 'APROVADO' :
+                  etapa.resultado === 'reprovado' ? 'REPROVADO' :
+                  etapa.resultado === 'recuperacao' ? 'RECUPERAÇÃO' :
+                  exame.status === 'cancelado' ? 'CANCELADO' : 'EM ANDAMENTO',
 
                 statusLabel: this.formatarStatus(exame.status),
+                observacoesHistorico,
               };
             });
         })
         .sort((a, b) => (b.dataTeste || '').localeCompare(a.dataTeste || ''));
     });
+  }
+
+  abrirModalObservacoesHistorico(linha: any): void {
+    // A mesma autorizacao exigida para acessar o historico e reutilizada aqui.
+    if (!this.liberaHistorico || !this.modoHistorico ||
+        !Array.isArray(linha?.observacoesHistorico) || !linha.observacoesHistorico.length) return;
+    this.observacoesHistoricoSelecionadas = linha;
+  }
+
+  fecharObservacoesHistorico(): void {
+    this.observacoesHistoricoSelecionadas = null;
   }
 
   buscarLabel(
@@ -988,6 +1035,7 @@ export class AlunosComponent implements OnInit {
   }
 
   fecharHistoricoAluno(): void {
+    this.fecharObservacoesHistorico();
     this.modoHistorico = false;
     this.alunoHistoricoSelecionado = null;
     this.historicoAluno = [];

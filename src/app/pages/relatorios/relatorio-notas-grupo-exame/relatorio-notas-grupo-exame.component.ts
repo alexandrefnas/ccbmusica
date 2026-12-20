@@ -1,4 +1,5 @@
 import { projetarExameCalculado } from '../../../services/exame-resultado';
+import { exameEstaAusente } from '../../../services/exame-ausencia';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -64,6 +65,22 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
 
   dados: LinhaRelatorioNotas[] = [];
   dadosTodos: LinhaRelatorioNotas[] = [];
+
+  // CCB: estilos de situacao compartilhados com os outros relatorios.
+  destaquesStatus: { condicao: (item: LinhaRelatorioNotas) => boolean; estiloClasse: string }[] = [
+    {
+      condicao: (item) => item.statusLabel?.trim().toLocaleUpperCase('pt-BR') === 'APROVADO',
+      estiloClasse: 'linha-sucesso',
+    },
+    {
+      condicao: (item) => item.statusLabel?.trim().toLocaleUpperCase('pt-BR') === 'REPROVADO',
+      estiloClasse: 'linha-vermelha',
+    },
+    {
+      condicao: (item) => item.statusLabel?.trim().toLocaleUpperCase('pt-BR') === 'RECUPERAÇÃO',
+      estiloClasse: 'linha-recuperacao',
+    },
+  ];
 
   colunas: string[] = [];
   labels: { [key: string]: string } = {};
@@ -354,7 +371,9 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
             exame.categoriaExame || '',
           ),
 
-          statusLabel: this.formatarStatus(exame.status),
+          statusLabel: exameEstaAusente(exame, this.grupoSelecionado)
+            ? 'AUSENTE'
+            : this.formatarStatus(exame.status),
         };
         //         exame.etapas?.forEach((etapa) => {
         //           const configEtapa = this.buscarConfigEtapa(exame, etapa.ordem);
@@ -531,6 +550,9 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
 
     y += 8;
 
+    // CCB: identifica a coluna do status sem assumir uma posicao fixa.
+    const indiceStatusPdf = this.colunas.indexOf('statusLabel');
+
     autoTable(doc, {
       startY: y,
       head: [this.colunas.map((c) => this.labels[c])],
@@ -547,6 +569,24 @@ export class RelatorioNotasGrupoExameComponent implements OnInit {
       columnStyles: {
         0: { halign: 'left' },
         1: { halign: 'left' },
+      },
+      // CCB: usa as cores do status em todas as celulas da linha no PDF.
+      didParseCell: (celula) => {
+        if (celula.section !== 'body' || indiceStatusPdf < 0 || !Array.isArray(celula.row.raw)) {
+          return;
+        }
+        const status = String(celula.row.raw[indiceStatusPdf] ?? '')
+          .trim().toLocaleUpperCase('pt-BR');
+        if (status === 'APROVADO') {
+          celula.cell.styles.fillColor = [230, 255, 234];
+          celula.cell.styles.textColor = [46, 125, 50];
+        } else if (status === 'REPROVADO') {
+          celula.cell.styles.fillColor = [255, 221, 221];
+          celula.cell.styles.textColor = [179, 58, 58];
+        } else if (status === 'RECUPERAÇÃO') {
+          celula.cell.styles.fillColor = [255, 243, 205];
+          celula.cell.styles.textColor = [138, 109, 59];
+        }
       },
     });
 

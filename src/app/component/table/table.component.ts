@@ -2,7 +2,9 @@ import { CommonModule } from '@angular/common';
 import { ModalComponent } from '../../modal/modal/modal.component';
 import {
   Component,
+  EventEmitter,
   Input,
+  Output,
   OnChanges,
   OnInit,
   SimpleChanges,
@@ -22,6 +24,9 @@ export class TableComponent implements OnInit, OnChanges {
   @Input() filtros!: Observable<any[]>;
   @Input() mensagemVazio: string = '';
   @Input() mostrarAcoes: boolean = false;
+  // Recurso opcional: pequeno icone ao lado de uma coluna de resultado.
+  @Input() colunaObservacoesHistorico = '';
+  @Output() abrirObservacoesHistorico = new EventEmitter<any>();
   @Input() acoesEmModal = false;
   @Input() tituloModalAcoes = 'Ações';
   @Input() campoIdentificacaoAcoes = '';

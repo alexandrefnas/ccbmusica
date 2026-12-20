@@ -175,6 +175,9 @@ service cloud.firestore {
     }
     function relCrud(d) { return d.get('acessos',{}).get('relatorioGabaritos',{}); }
     function relCrudValido(p) { return gabCrudValido(p) && !p.create && !p.update && !p.delete; }
+    function historicoCrud(d) { return d.get('acessos',{}).get('historicoAluno',{}); }
+    function historicoCrudValido(p) { return relCrudValido(p); }
+    function historicoRead() { return operational() && historicoCrud(u()).get('read',false) == true; }
     function gabNovoUsuario(d) {
       return gabCidadesFormato(d) && gabCidades(d).size() == 0
         && (gabCrud(d) == {} || gabCrud(d) == {'read':false,'create':false,'update':false,'delete':false})
@@ -321,7 +324,7 @@ service cloud.firestore {
     }
     function crudDelegadoValido(a,b) {
       let mudou = b.diff(a).affectedKeys();
-      return mudou.hasOnly(['candidatos','grupoExames','solicitacoes','exames','igrejas','instrumentos','criterios','setores','usuarios','logs','gabaritos','relatorioGabaritos'])
+      return mudou.hasOnly(['candidatos','grupoExames','solicitacoes','exames','igrejas','instrumentos','criterios','setores','usuarios','logs','gabaritos','relatorioGabaritos','historicoAluno'])
         && (!mudou.hasAny(['candidatos']) || gabCrudValido(b.get('candidatos',{})))
         && (!mudou.hasAny(['grupoExames']) || gabCrudValido(b.get('grupoExames',{})))
         && (!mudou.hasAny(['solicitacoes']) || gabCrudValido(b.get('solicitacoes',{})))
@@ -333,7 +336,8 @@ service cloud.firestore {
         && (!mudou.hasAny(['usuarios']) || gabCrudValido(b.get('usuarios',{})))
         && (!mudou.hasAny(['logs']) || gabCrudValido(b.get('logs',{})))
         && (!mudou.hasAny(['gabaritos']) || gabCrudValido(b.get('gabaritos',{})))
-        && (!mudou.hasAny(['relatorioGabaritos']) || relCrudValido(b.get('relatorioGabaritos',{})));
+        && (!mudou.hasAny(['relatorioGabaritos']) || relCrudValido(b.get('relatorioGabaritos',{})))
+        && (!mudou.hasAny(['historicoAluno']) || historicoCrudValido(b.get('historicoAluno',{})));
     }
     function editarUsuarioDelegado(uid,a,b,alterados) {
       return perm('usuarios','update') && alvoDelegado(uid,a)
@@ -356,7 +360,9 @@ service cloud.firestore {
       );
     }
     function atualizacaoUsuarioGeral(uid,g) {
-      return gabAlteracaoUsuarioPermitida(uid,resource.data,request.resource.data,g) && transicaoGestor(resource.data, request.resource.data,g) && validLinks(request.resource.data) && ((origemIgual(resource.data,request.resource.data) && resource.data.perfil == request.resource.data.perfil) || origemValida(request.resource.data)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || (g && get(config()).data.uidPrincipal == request.auth.uid) ||
+      return (historicoCrud(resource.data) == historicoCrud(request.resource.data) ||
+        (uid != request.auth.uid && (!protectedUser(uid) || principal()) && historicoCrudValido(historicoCrud(request.resource.data))))
+        && gabAlteracaoUsuarioPermitida(uid,resource.data,request.resource.data,g) && transicaoGestor(resource.data, request.resource.data,g) && validLinks(request.resource.data) && ((origemIgual(resource.data,request.resource.data) && resource.data.perfil == request.resource.data.perfil) || origemValida(request.resource.data)) && (uid != getAfter(config()).data.uidPrincipal || request.resource.data.get('desativado',false) == false) && (!protectedUser(uid) || (g && get(config()).data.uidPrincipal == request.auth.uid) ||
       (g &&
       get(member(uid)).data.ativo == false &&
       request.resource.data.diff(resource.data).affectedKeys()
@@ -382,7 +388,7 @@ service cloud.firestore {
     }
 
     match /grupoExames/{id} {
-      allow read: if scope(resource.data) && (perm('grupoExames','read') || perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read'));
+      allow read: if scope(resource.data) && (perm('grupoExames','read') || perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read') || historicoRead());
       allow create: if perm('grupoExames','create') && scope(request.resource.data);
       allow update: if perm('grupoExames','update') && scope(resource.data) && stable();
       allow delete: if perm('grupoExames','delete') && scope(resource.data);
@@ -464,7 +470,7 @@ service cloud.firestore {
     }
 
     match /exames/{id} {
-      allow read: if common(resource.data) && (perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read'));
+      allow read: if common(resource.data) && (perm('exames','read') || perm('solicitacoes','read') || perm('candidatos','read') || historicoRead());
       allow create: if exam(request.resource.data) && (perm('exames','create') || (perm('solicitacoes','create') && request.resource.data.status == 'solicitado'));
       function alunoConfere(d) { let a = student(d); return a.idSetor == d.idSetor && a.idComum == d.idComum; }
       function atualizaExame(a,b,usuario,g) {

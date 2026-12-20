@@ -52,6 +52,16 @@
       >
         <td [ngStyle]="getEstiloColuna(coluna)" *ngFor="let coluna of colunas">
           {{ item[coluna] }}
+          <button
+            *ngIf="coluna === colunaObservacoesHistorico && item.observacoesHistorico?.length"
+            type="button"
+            class="tabela-botao-observacoes"
+            title="Ver observações desta avaliação"
+            aria-label="Ver observações desta avaliação"
+            (click)="abrirObservacoesHistorico.emit(item); $event.stopPropagation()"
+          >
+            <i class="bi bi-chat-left-text" aria-hidden="true"></i>
+          </button>
         </td>
 
         <td
