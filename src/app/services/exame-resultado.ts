@@ -3,6 +3,7 @@ import type {
   GrupoExames,
   StatusExame,
   ResultadoEtapa,
+  LicaoAvaliada,
 } from './firestore.service';
 
 export interface ConfiguracaoEtapaExame {
@@ -30,6 +31,93 @@ export interface ResultadoExameCalculado {
   etapaAtual: number;
   etapas: EtapaCalculada[];
   motivo?: string;
+}
+
+
+/**
+ * A ficha registra apenas o desempenho do examinador, em escala 0-10.
+ * Cada licao tem o mesmo peso; dentro dela, os criterios avaliados
+ * tambem tem o mesmo peso. Um criterio dispensado precisa ser explicito.
+ *
+ * Nenhum total ou nota convertida e necessario no documento persistido.
+ */
+export interface ResultadoAproveitamentoFicha {
+  valido: boolean;
+  percentual: number | null;
+  licoes: Array<{ somaPontos: number; media: number; quantidadeAvaliada: number }>;
+  motivo?: string;
+}
+
+export function calcularAproveitamentoFicha(
+  licoes: readonly LicaoAvaliada[],
+  criteriosSelecionados: readonly string[],
+): ResultadoAproveitamentoFicha {
+  const invalida = (motivo: string): ResultadoAproveitamentoFicha => ({
+    valido: false, percentual: null, licoes: [], motivo,
+  });
+
+  if (!criteriosSelecionados?.length ||
+      new Set(criteriosSelecionados).size !== criteriosSelecionados.length) {
+    return invalida('Configure os criterios de avaliacao no grupo de exame.');
+  }
+  if (!licoes?.length) {
+    return invalida('Adicione pelo menos uma licao avaliada.');
+  }
+
+  const configurados = new Set(criteriosSelecionados);
+  const resultados: ResultadoAproveitamentoFicha['licoes'] = [];
+  for (const licao of licoes) {
+    if (!licao.nomeLicao?.trim()) {
+      return invalida('Informe o nome de todas as licoes.');
+    }
+    if (!Array.isArray(licao.criterios) ||
+        licao.criterios.length !== configurados.size ||
+        new Set(licao.criterios.map(c => c.idCriterio)).size !== configurados.size ||
+        licao.criterios.some(c => !configurados.has(c.idCriterio))) {
+      return invalida('Os criterios da ficha nao correspondem aos criterios atuais do grupo.');
+    }
+
+    let somaPontos = 0;
+    let quantidadeAvaliada = 0;
+    for (const criterio of licao.criterios) {
+      if (criterio.naoAvaliado === true) {
+        if (criterio.nota != null) {
+          return invalida('Um criterio nao avaliado nao pode ter nota.');
+        }
+        continue;
+      }
+      const nota = criterio.nota;
+      if (nota == null || !Number.isFinite(Number(nota)) ||
+          Number(nota) < 0 || Number(nota) > 10) {
+        return invalida('Avalie todos os criterios ou marque explicitamente Nao avaliado.');
+      }
+      somaPontos += Number(nota);
+      quantidadeAvaliada++;
+    }
+
+    if (!quantidadeAvaliada) {
+      return invalida('Cada licao precisa de pelo menos um criterio avaliado.');
+    }
+    resultados.push({
+      somaPontos,
+      media: somaPontos / quantidadeAvaliada,
+      quantidadeAvaliada,
+    });
+  }
+
+  // Media das licoes, nao dos criterios reunidos. Assim, uma licao
+  // com mais criterios nao recebe peso maior sem regra explicita.
+  const mediaDasLicoes = resultados.reduce((soma, l) => soma + l.media, 0) /
+    resultados.length;
+  return { valido: true, percentual: mediaDasLicoes * 10, licoes: resultados };
+}
+
+export function converterAproveitamentoEmNota(percentual: number, notaMaxima: number): number {
+  if (!Number.isFinite(percentual) || percentual < 0 || percentual > 100 ||
+      !Number.isFinite(notaMaxima) || notaMaxima <= 0) {
+    throw new Error('Percentual ou nota maxima invalida.');
+  }
+  return Number(((percentual / 100) * notaMaxima).toFixed(2));
 }
 
 function numeroValido(valor: unknown): valor is number {
@@ -109,7 +197,9 @@ export function calcularResultadoEtapa(
 
   if (
     (nota != null && !numeroValido(nota)) ||
-    (notaRecuperacao != null && !numeroValido(notaRecuperacao))
+    (notaRecuperacao != null && !numeroValido(notaRecuperacao)) ||
+    (nota != null && nota > config.notaMaxima) ||
+    (notaRecuperacao != null && notaRecuperacao > config.notaMaxima)
   ) {
     throw new Error('Nota registrada invalida.');
   }
@@ -228,7 +318,16 @@ export function calcularResultadoExame(
         e => e.ordem === config.ordem,
       );
 
-      const nota = registrada?.nota ?? null;
+      const temFicha = !!registrada?.licoesAvaliadas?.length;
+      const ficha = temFicha
+        ? calcularAproveitamentoFicha(registrada!.licoesAvaliadas!, grupo!.criteriosSelecionados ?? [])
+        : null;
+      if (ficha && (!ficha.valido || ficha.percentual == null)) {
+        throw new Error(ficha.motivo || 'Ficha de avaliacao invalida.');
+      }
+      const nota = ficha
+        ? converterAproveitamentoEmNota(ficha.percentual!, config.notaMaxima)
+        : registrada?.nota ?? null;
       const notaRecuperacao =
         registrada?.notaRecuperacao ?? null;
 
@@ -357,6 +456,7 @@ export function projetarExameCalculado(
         professorLancamento: '',
         observacaoLancamento: '',
         ...registrada,
+        ...(registrada?.licoesAvaliadas?.length ? { nota: c.notaConsiderada } : {}),
         resultado: c.resultado,
       };
     }),
