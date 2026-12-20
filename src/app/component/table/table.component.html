@@ -50,18 +50,24 @@
         [ngClass]="getClassesDestaque(item)"
         [class.linha-selecionada]="destacarLinhas === item.id"
       >
+        <!-- ccb-observacao-inline-v4: mantém resultado e ícone na mesma linha. -->
         <td [ngStyle]="getEstiloColuna(coluna)" *ngFor="let coluna of colunas">
-          {{ item[coluna] }}
-          <button
-            *ngIf="coluna === colunaObservacoesHistorico && item.observacoesHistorico?.length"
-            type="button"
-            class="tabela-botao-observacoes"
-            title="Ver observações desta avaliação"
-            aria-label="Ver observações desta avaliação"
-            (click)="abrirObservacoesHistorico.emit(item); $event.stopPropagation()"
-          >
-            <i class="bi bi-chat-left-text" aria-hidden="true"></i>
-          </button>
+          <ng-container *ngIf="coluna === colunaObservacoesHistorico; else celulaSemObservacoes">
+            <span class="tabela-resultado-com-observacao">
+              <span class="tabela-resultado-texto">{{ item[coluna] }}</span>
+              <button
+                *ngIf="item.observacoesHistorico?.length"
+                type="button"
+                class="tabela-botao-observacoes"
+                title="Ver observações desta avaliação"
+                aria-label="Ver observações desta avaliação"
+                (click)="abrirObservacoesHistorico.emit(item); $event.stopPropagation()"
+              >
+                <i class="bi bi-chat-left-text" aria-hidden="true"></i>
+              </button>
+            </span>
+          </ng-container>
+          <ng-template #celulaSemObservacoes>{{ item[coluna] }}</ng-template>
         </td>
 
         <td

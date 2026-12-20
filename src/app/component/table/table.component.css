@@ -261,3 +261,25 @@ tr.linha-selecionada:hover td {
   background: #dbeeff;
   outline-offset: 2px;
 }
+/* ccb-observacao-inline-v4 — layout somente para célula com ação configurada */
+.tabela-resultado-com-observacao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  width: max-content;
+  min-width: max-content;
+}
+.tabela-resultado-texto {
+  display: inline-block;
+  white-space: nowrap;
+}
+.tabela-resultado-com-observacao .tabela-botao-observacoes {
+  margin-left: 0;
+  padding: 3px 5px;
+  min-width: 26px;
+  min-height: 26px;
+  flex: 0 0 auto;
+}

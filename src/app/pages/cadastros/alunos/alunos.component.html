@@ -295,23 +295,51 @@
   }
 </div>
 
-<!-- A consulta de anotacoes e somente leitura. Não amplia a tabela. -->
+<!-- ccb-modal-historico-v4 — consulta das observações já registradas. -->
 <tcx-modal
   [visible]="!!observacoesHistoricoSelecionadas"
   title="Observações da avaliação"
   (onClose)="fecharObservacoesHistorico()"
 >
   <div class="historico-observacoes-modal" *ngIf="observacoesHistoricoSelecionadas as linha">
-    <div class="historico-observacoes-identificacao">
-      <strong>{{ alunoHistoricoSelecionado?.nomeAluno }}</strong>
-      <span>{{ linha.grupoExameLabel }} — {{ linha.etapaLabel }}</span>
+    <header class="historico-observacoes-identificacao">
+      <div class="historico-observacoes-label">Aluno</div>
+      <h3>{{ alunoHistoricoSelecionado?.nomeAluno }}</h3>
+      <div class="historico-observacoes-meta">
+        <div class="historico-observacoes-campo">
+          <span>Grupo de exame</span>
+          <strong>{{ linha.grupoExameLabel }}</strong>
+        </div>
+        <div class="historico-observacoes-campo">
+          <span>Tipo de exame</span>
+          <strong>{{ linha.tipoExameLabel }}</strong>
+        </div>
+        <div class="historico-observacoes-campo">
+          <span>Categoria</span>
+          <strong>{{ linha.categoriaExameLabel }}</strong>
+        </div>
+        <div class="historico-observacoes-campo">
+          <span>Etapa</span>
+          <strong>{{ linha.etapaLabel }}</strong>
+        </div>
+        <div class="historico-observacoes-campo">
+          <span>Data da avaliação</span>
+          <strong>{{ linha.dataTesteLabel || '-' }}</strong>
+        </div>
+        <div class="historico-observacoes-campo">
+          <span>Resultado</span>
+          <strong>{{ linha.resultadoLabel }}</strong>
+        </div>
+      </div>
+    </header>
+    <div class="historico-observacoes-conteudo">
+      <section *ngFor="let observacao of linha.observacoesHistorico" class="historico-observacoes-bloco">
+        <h4>{{ observacao.titulo }}</h4>
+        <p>{{ observacao.texto }}</p>
+      </section>
     </div>
-    <section *ngFor="let observacao of linha.observacoesHistorico" class="historico-observacoes-bloco">
-      <h4>{{ observacao.titulo }}</h4>
-      <p>{{ observacao.texto }}</p>
-    </section>
-    <div class="historico-observacoes-acoes">
+    <footer class="historico-observacoes-acoes">
       <button type="button" class="buttons" (click)="fecharObservacoesHistorico()">Fechar</button>
-    </div>
+    </footer>
   </div>
 </tcx-modal>

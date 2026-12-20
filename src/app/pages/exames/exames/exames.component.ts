@@ -2231,7 +2231,7 @@ export class ExamesComponent implements OnInit {
       return;
     }
 
-    let observacao = upper(this.notaForm.value.observacaoLancamento || '');
+    let observacao = String(this.notaForm.value.observacaoLancamento || '').trim();
     const optica = this.correcaoOptica;
     if (optica) {
       if (nota !== optica.resultado.nota || notaMaxima !== optica.notaMaxima) {

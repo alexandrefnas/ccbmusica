@@ -607,3 +607,147 @@
   }
 }
 /* FIM RESPONSIVIDADE */
+
+/* ccb-modal-historico-v4 — consulta do Histórico do Aluno, sem alterar o modal global. */
+:host ::ng-deep tcx-modal .container__form {
+  width: min(760px, calc(100vw - 32px));
+}
+.historico-observacoes-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 20px;
+  color: var(--cor-texto, #27354a);
+}
+.historico-observacoes-identificacao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 20px;
+}
+.historico-observacoes-label,
+.historico-observacoes-campo > span {
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .025em;
+}
+.historico-observacoes-identificacao > h3 {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.historico-observacoes-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px 22px;
+}
+.historico-observacoes-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.historico-observacoes-campo > strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.historico-observacoes-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.historico-observacoes-bloco {
+  padding: 15px 17px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+.historico-observacoes-bloco > h4 {
+  margin: 0 0 10px;
+  color: #1e40af;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.historico-observacoes-bloco > p {
+  margin: 0;
+  color: #334155;
+  line-height: 1.7;
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.historico-observacoes-acoes {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+.historico-observacoes-acoes button {
+  min-height: 38px;
+  min-width: 90px;
+}
+@media (max-width: 600px) {
+  .historico-observacoes-meta { grid-template-columns: 1fr; }
+  .historico-observacoes-identificacao > h3 { font-size: 17px; }
+  .historico-observacoes-modal { gap: 16px; }
+}
+
+/* ccb-modal-historico-mobile-v5 — identificação compacta somente no celular. */
+@media (max-width: 600px) {
+  .historico-observacoes-identificacao {
+    gap: 4px;
+    padding-bottom: 12px;
+  }
+
+  .historico-observacoes-identificacao > h3 {
+    margin-bottom: 5px;
+    line-height: 1.3;
+  }
+
+  .historico-observacoes-meta {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+
+  .historico-observacoes-meta > .historico-observacoes-campo {
+    grid-column: span 2;
+    min-width: 0;
+    gap: 3px;
+  }
+
+  /* Grupo de exame: linha completa. */
+  .historico-observacoes-meta > .historico-observacoes-campo:first-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Tipo, categoria e etapa ficam na mesma linha (3 campos). */
+  /* Data da avaliação e resultado: metade da largura cada. */
+  .historico-observacoes-meta > .historico-observacoes-campo:nth-child(n + 5) {
+    grid-column: span 3;
+  }
+
+  .historico-observacoes-meta > .historico-observacoes-campo > span {
+    letter-spacing: 0;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .historico-observacoes-meta > .historico-observacoes-campo > strong {
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+}
