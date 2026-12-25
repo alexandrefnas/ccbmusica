@@ -675,6 +675,75 @@ service cloud.firestore {
 
 
 
+    // Catalogo global: CRUD explicito, sem heranca de gestor.
+    function catalogoPerm(a) {
+      return operational() && tiposCrud(u()).get('read',false) == true && tiposCrud(u()).get(a,false) == true;
+    }
+    function catalogoSequencia() { return /databases/$(database)/documents/configuracoes/sequenciasExames; }
+    function catalogoBase(d,id) {
+      return d.id == id && d.descricao is string && d.descricao.size() > 0 && d.descricao.size() <= 120
+        && d.ordem is int && d.ordem >= 1 && d.ativo is bool;
+    }
+    function catalogoSeed() {
+      return global() && !exists(catalogoSequencia()) && getAfter(catalogoSequencia()).data == {'tipo':2,'categoria':1004};
+    }
+    function catalogoNovo(id,campo) {
+      return exists(catalogoSequencia()) && id.matches('^[0-9]+$')
+        && int(id) == get(catalogoSequencia()).data[campo] + 1
+        && int(id) == getAfter(catalogoSequencia()).data[campo]
+        && (campo == 'tipo' ? id == catalogoCodigoTipo(int(id)) : id == string(int(id)));
+    }
+    function catalogoTipoPath(id) { return /databases/$(database)/documents/tiposExames/$(id); }
+    function catalogoCategoriaPath(id) { return /databases/$(database)/documents/categoriasExames/$(id); }
+    function catalogoCodigoTipo(n) { return n < 10 ? '00' + string(n) : n < 100 ? '0' + string(n) : string(n); }
+    function catalogoCriado(p) { return !exists(p) && existsAfter(p); }
+    function catalogoCategoriasIniciais(id) {
+      return id == '001' ?
+        existsAfter(catalogoCategoriaPath('101')) && existsAfter(catalogoCategoriaPath('102')) &&
+        existsAfter(catalogoCategoriaPath('103')) && existsAfter(catalogoCategoriaPath('104')) :
+        existsAfter(catalogoCategoriaPath('1001')) && existsAfter(catalogoCategoriaPath('1002')) &&
+        existsAfter(catalogoCategoriaPath('1003')) && existsAfter(catalogoCategoriaPath('1004'));
+    }
+    match /configuracoes/sequenciasExames {
+      allow get: if catalogoPerm('create');
+      allow create: if catalogoPerm('create') && global() && request.resource.data == {'tipo':2,'categoria':1004}
+        && catalogoCriado(catalogoTipoPath('001')) && catalogoCriado(catalogoTipoPath('002'));
+      allow update: if catalogoPerm('create') && request.resource.data.keys().hasOnly(['tipo','categoria'])
+        && request.resource.data.tipo is int && request.resource.data.categoria is int
+        && request.resource.data.tipo <= 9007199254740991 && request.resource.data.categoria <= 9007199254740991
+        && ((request.resource.data.tipo == resource.data.tipo + 1 && request.resource.data.categoria == resource.data.categoria
+            && catalogoCriado(catalogoTipoPath(catalogoCodigoTipo(request.resource.data.tipo))))
+          || (request.resource.data.categoria == resource.data.categoria + 1 && request.resource.data.tipo == resource.data.tipo
+            && catalogoCriado(catalogoCategoriaPath(string(request.resource.data.categoria)))));
+      allow delete: if false;
+    }
+    match /tiposExames/{id} {
+      function valido(d) {
+        return catalogoBase(d,id) && d.keys().hasOnly(['id','descricao','modeloAvaliacao','ativo','ordem'])
+          && d.modeloAvaliacao in ['msa','instrumento'];
+      }
+      allow read: if catalogoPerm('read');
+      allow create: if catalogoPerm('create') && valido(request.resource.data) && request.resource.data.ativo
+        && (catalogoNovo(id,'tipo') || (catalogoSeed() && catalogoCategoriasIniciais(id) && ((id == '001' && request.resource.data.modeloAvaliacao == 'msa') || (id == '002' && request.resource.data.modeloAvaliacao == 'instrumento'))));
+      allow update: if catalogoPerm('update') && valido(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['descricao','ordem','ativo']);
+      allow delete: if false;
+    }
+    match /categoriasExames/{id} {
+      function valido(d) {
+        return catalogoBase(d,id) && d.keys().hasOnly(['id','tipoExame','descricao','ativo','ordem','cronogramaMinimo'])
+          && d.tipoExame is string && d.tipoExame.matches('^[0-9]+$') && d.cronogramaMinimo is string;
+      }
+      function paiAtivo(d) { return getAfter(/databases/$(database)/documents/tiposExames/$(d.tipoExame)).data.ativo == true; }
+      allow read: if catalogoPerm('read');
+      allow create: if catalogoPerm('create') && valido(request.resource.data) && request.resource.data.ativo && paiAtivo(request.resource.data)
+        && (catalogoNovo(id,'categoria') || (catalogoSeed() && ((id in ['101','102','103','104'] && request.resource.data.tipoExame == '001') || (id in ['1001','1002','1003','1004'] && request.resource.data.tipoExame == '002'))));
+      allow update: if catalogoPerm('update') && valido(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['descricao','ordem','ativo','cronogramaMinimo'])
+        && (!request.resource.data.ativo || resource.data.ativo || paiAtivo(request.resource.data));
+      allow delete: if false;
+    }
+
     match /instrumentos/{id} {
       allow read: if operational() || global();
       allow write: if global();

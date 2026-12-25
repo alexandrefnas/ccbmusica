@@ -76,4 +76,28 @@ export class TiposExamesService {
       return id;
     });
   }
+  async editarTipo(id: string, dados: Pick<TipoExameCadastro, 'descricao' | 'ordem' | 'ativo'>): Promise<void> {
+    const descricao = this.descricao(dados.descricao);
+    if (!Number.isSafeInteger(dados.ordem) || dados.ordem < 1 || typeof dados.ativo !== 'boolean') throw new Error('Tipo invalido.');
+    await runTransaction(this.firestore, async tx => {
+      const ref = doc(this.firestore, 'tiposExames', id);
+      if (!(await tx.get(ref)).exists()) throw new Error('Tipo inexistente.');
+      tx.update(ref, { descricao, ordem: dados.ordem, ativo: dados.ativo });
+    });
+  }
+
+  async editarCategoria(id: string, dados: Pick<CategoriaExameCadastro, 'descricao' | 'ordem' | 'ativo' | 'cronogramaMinimo'>): Promise<void> {
+    const descricao = this.descricao(dados.descricao);
+    if (!Number.isSafeInteger(dados.ordem) || dados.ordem < 1 || typeof dados.ativo !== 'boolean') throw new Error('Categoria invalida.');
+    await runTransaction(this.firestore, async tx => {
+      const ref = doc(this.firestore, 'categoriasExames', id);
+      const atual = await tx.get(ref);
+      if (!atual.exists()) throw new Error('Categoria inexistente.');
+      if (dados.ativo && atual.data()?.['ativo'] !== true) {
+        const pai = await tx.get(doc(this.firestore, 'tiposExames', atual.data()?.['tipoExame']));
+        if (pai.data()?.['ativo'] !== true) throw new Error('Tipo inativo.');
+      }
+      tx.update(ref, { descricao, ordem: dados.ordem, ativo: dados.ativo, cronogramaMinimo: dados.cronogramaMinimo.trim() });
+    });
+  }
 }
