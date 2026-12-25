@@ -87,6 +87,7 @@ export class UsuariosComponent implements OnInit {
     'solicitacoes',
     'exames',
     'historicoAluno',
+    'tiposExames',
     'igrejas',
     'instrumentos',
     'criterios',
@@ -290,6 +291,7 @@ export class UsuariosComponent implements OnInit {
       return;
     }
     grupo.enable({ emitEvent: false });
+    if (!this.gestaoGlobal) grupo.get('tiposExames')?.disable({ emitEvent: false });
     // Relatório consultivo: não há gravação, edição ou exclusão de estatísticas.
     const relatorio = grupo.get('relatorioGabaritos');
     for (const tipo of ['create','update','delete']) relatorio?.get(tipo)?.disable({ emitEvent: false });
@@ -361,6 +363,7 @@ export class UsuariosComponent implements OnInit {
         delete acessosLimitados.relatorioGabaritos;
         // Ao trocar perfil, preserve a escolha individual de Historico do Aluno.
         delete acessosLimitados.historicoAluno;
+        delete acessosLimitados.tiposExames;
         this.dadosForms.patchValue({
           acessos: acessosLimitados,
         });
@@ -734,6 +737,7 @@ export class UsuariosComponent implements OnInit {
           (['relatorioGabaritos', 'historicoAluno'].includes(modulo) && (valor.create || valor.update || valor.delete))) {
         this.alertService.aviso('Confira as permissões do módulo ' + modulo + '.'); return;
       }
+      if (modulo === 'tiposExames' && !this.gestaoGlobal) return;
       alterados[modulo] = valor;
     }
     if (!Object.keys(alterados).length && perfil === alvo.perfil && !mudouOrigem) return;
@@ -818,6 +822,7 @@ export class UsuariosComponent implements OnInit {
         gabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         relatorioGabaritos: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         historicoAluno: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
+        tiposExames: this.fb.group({ read: [false], create: [false], update: [false], delete: [false] }),
         candidatos: this.fb.group({
           read: [false],
           create: [false],

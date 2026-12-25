@@ -369,14 +369,22 @@ service cloud.firestore {
       .hasOnly(['idSetores', 'idSetor', 'idComum', 'igrejasPorSetor'])));
     }
 
+    function tiposCrud(d) { return d.get('acessos',{}).get('tiposExames',{}); }
+    function tiposNovoUsuario(d) {
+      return tiposCrud(d) == {} || tiposCrud(d) == {'read':false,'create':false,'update':false,'delete':false};
+    }
+    function tiposAlteracaoUsuario(uid,a,b) {
+      return tiposCrud(a) == tiposCrud(b) || (global() && uid != request.auth.uid
+        && (!protectedUser(uid) || principal()) && gabCrudValido(tiposCrud(b)));
+    }
     match /usuarios/{uid} {
       allow get: if signed() && (request.auth.uid == uid || global() || (perm('usuarios','read') && (target(resource.data) || alvoDelegado(uid,resource.data))));
       allow list: if global() || (perm('usuarios','read') && scope(resource.data)
         && resource.data.perfil in ['regional','secretario','encarregado','instrutor']
         && (manager() || level(resource.data.perfil) <= level(u().perfil))
         && (!local() || common(resource.data)));
-      allow create: if gabNovoUsuario(request.resource.data) && !request.resource.data.keys().hasAny(camposGestor()) && request.resource.data.perfil != 'gestor' && origemValida(request.resource.data) && validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
-      allow update: if atualizarUsuario(uid,resource.data,request.resource.data);
+      allow create: if tiposNovoUsuario(request.resource.data) && gabNovoUsuario(request.resource.data) && !request.resource.data.keys().hasAny(camposGestor()) && request.resource.data.perfil != 'gestor' && origemValida(request.resource.data) && validLinks(request.resource.data) && !protectedUser(uid) && (global() || (perm('usuarios','create') && target(request.resource.data)));
+      allow update: if tiposAlteracaoUsuario(uid,resource.data,request.resource.data) && atualizarUsuario(uid,resource.data,request.resource.data);
       allow delete: if global() && !protectedUser(uid);
     }
 

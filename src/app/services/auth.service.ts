@@ -73,6 +73,7 @@ export interface Acessos {
   gabaritos?: PermissoesCRUD;
   relatorioGabaritos?: PermissoesCRUD;
   historicoAluno?: PermissoesCRUD;
+  tiposExames?: PermissoesCRUD;
 }
 
 export interface Usuarios {
@@ -251,6 +252,7 @@ export class AuthService {
     // Historico: somente leitura, sem herdar exames.read ou acesso global.
     if (tabela === 'historicoAluno') return tipo === 'read' && usuario.acessos?.historicoAluno?.read === true;
     if (tabela === 'gabaritos') return usuario.acessos?.gabaritos?.[tipo] === true && (tipo === 'read' || usuario.acessos?.gabaritos?.read === true);
+    if (tabela === 'tiposExames') return usuario.acessos?.tiposExames?.read === true && usuario.acessos?.tiposExames?.[tipo] === true;
     if (this.globalAutorizado) return true;
     if (usuario.acessos?.[tabela]?.[tipo] !== true) return false;
 
@@ -308,6 +310,8 @@ export class AuthService {
         // Outros fluxos de atualizacao nao podem sobrescrever a nova autorizacao.
         if (antes['acessos']?.historicoAluno !== undefined) acessos.historicoAluno = antes['acessos'].historicoAluno;
         else delete acessos.historicoAluno;
+        if (antes['acessos']?.tiposExames !== undefined) acessos.tiposExames = antes['acessos'].tiposExames;
+        else delete acessos.tiposExames;
         tx.update(ref, { perfil: dados.perfil, idSetor: dados.idSetor || '', idComum: dados.idComum || '', acessos });
         return;
       }
@@ -317,6 +321,7 @@ export class AuthService {
       const acessos = { ...(antes['acessos'] ?? {}) };
       const alterados = dados.acessosAlterados as Record<string, PermissoesCRUD>;
       for (const [modulo, crud] of Object.entries(alterados)) {
+        if (modulo === 'tiposExames' && !this.globalAutorizado) throw new Error('Operacao nao autorizada.');
         const anterior = original.acessos?.[modulo as keyof Acessos];
         const corrente = acessos[modulo];
         if (['read','create','update','delete'].some(k => corrente?.[k] !== anterior?.[k as keyof PermissoesCRUD])) throw new Error('Permissões alteradas em outra sessão.');
